@@ -4171,6 +4171,15 @@ function sigmahub()
         end
     end)
     FunctionsHandler.CollectDrops:RegisterMethod("Refresh", function()
+        local now = os.time()
+        local ignoredFruits = FunctionsHandler.CollectDrops:Get("IgnoredFruits") or {}
+        for ignoredFruit, ignoreUntil in pairs(ignoredFruits) do
+            if ignoreUntil <= now then
+                ignoredFruits[ignoredFruit] = nil
+            end
+        end
+        FunctionsHandler.CollectDrops:Set("IgnoredFruits", ignoredFruits)
+
         local ownedFruits = {}
         for fruit in ScriptStorage.Backpack do
             ownedFruits[FruitIdToName(fruit)] = fruit
@@ -4181,7 +4190,12 @@ function sigmahub()
                 and fruit:FindFirstChild("Handle")
                 and not ownedFruits[tostring(fruit)]
                 and not ScriptStorage.Backpack[FruitNameToId(tostring(fruit))]
-            if isDroppedFruit then
+            if isDroppedFruit and not ignoredFruits[fruit] then
+                local attempts = FunctionsHandler.CollectDrops:Get("FruitAttempts") or {}
+                if not attempts[fruit] then
+                    attempts[fruit] = { Started = now }
+                    FunctionsHandler.CollectDrops:Set("FruitAttempts", attempts)
+                end
                 FunctionsHandler.CollectDrops:Set("CurrentProgressLevel", fruit)
                 return fruit
             end
@@ -4190,7 +4204,34 @@ function sigmahub()
     FunctionsHandler.CollectDrops:RegisterMethod("Start", function()
         local fruitDrop = FunctionsHandler.CollectDrops:Get("CurrentProgressLevel")
         FunctionsHandler.CollectDrops:Set("CurrentProgressLevel", nil)
-        if fruitDrop then
+        if fruitDrop and fruitDrop.Parent then
+            local now = os.time()
+            local attempts = FunctionsHandler.CollectDrops:Get("FruitAttempts") or {}
+            local attempt = attempts[fruitDrop] or { Started = now }
+            attempts[fruitDrop] = attempt
+            FunctionsHandler.CollectDrops:Set("FruitAttempts", attempts)
+
+            if not attempt.Timeout then
+                local target = fruitDrop:GetModelCFrame()
+                local distance = CaculateDistance(target)
+                local currentSettings = getgenv().SettingFarm or farmSettings
+                local speed = tonumber(currentSettings["Tween Speed"]) or 200
+                if speed <= 0 then
+                    speed = 200
+                end
+                attempt.Timeout = math.max(15, math.min(120, math.ceil(distance / speed) + 10))
+            end
+
+            if now - attempt.Started >= attempt.Timeout then
+                local ignoredFruits = FunctionsHandler.CollectDrops:Get("IgnoredFruits") or {}
+                ignoredFruits[fruitDrop] = now + 300
+                FunctionsHandler.CollectDrops:Set("IgnoredFruits", ignoredFruits)
+                attempts[fruitDrop] = nil
+                FunctionsHandler.CollectDrops:Set("FruitAttempts", attempts)
+                SetTask("SubTask", "Collect Drops | Bỏ qua " .. tostring(fruitDrop) .. " trong 5 phút")
+                return
+            end
+
             SetTask("MainTask", "Collect Drops | Fruit | Picking up " .. tostring(fruitDrop))
             TweenController.Create(fruitDrop:GetModelCFrame())
         end
