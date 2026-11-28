@@ -8,7 +8,7 @@ ScriptInitTimestamp = os.time()
 getgenv().SettingFarm = getgenv().SettingFarm
     or {
         ["Team"] = "Pirates",
-        ["Tween Speed"] = 200,
+        ["Tween Speed"] = 150,
         ["Bypass Teleport"] = {
             ["Enabled"] = false,
             ["Delay Reset"] = 3,
