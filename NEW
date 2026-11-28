@@ -33,6 +33,9 @@ pcall(function()
     end
 end)
 
+_G.Stop = false
+_G.FastAttack = false
+
 print("========================================")
 print("[Bocchi Hub] SCRIPT INJECTED SUCCESSFULLY!")
 print("[Bocchi Hub] Initializing modules...")
@@ -300,7 +303,7 @@ end)
         NameHub.BorderColor3 = Color3.fromRGB(0, 0, 0)
         NameHub.BorderSizePixel = 0
         NameHub.Font = Enum.Font.FredokaOne
-        NameHub.Text = "5TN"
+        NameHub.Text = "4TN"
 
         local UIStroke = Instance.new("UIStroke")
         UIStroke.Parent = NameHub
@@ -989,11 +992,13 @@ ScriptStorage = {
             local lastPosition = nil
             local idleStartTime = nil
             
-            while task.wait(1) do
-                if not _G.Stop and Config.Configuration.IdleCheck and Config.Configuration.IdleCheck > 0 then
+            while not _G.Stop and task.wait(1) do
+                if Config.Configuration.IdleCheck and Config.Configuration.IdleCheck > 0 then
                     pcall(function()
-                        if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
-                            local currentPosition = LocalPlayer.Character.HumanoidRootPart.Position
+                        local CurrentCharacter = LocalPlayer.Character
+                        local RootPart = CurrentCharacter and CurrentCharacter:FindFirstChild("HumanoidRootPart")
+                        if RootPart then
+                            local currentPosition = RootPart.Position
                             local currentTime = os.time()
                             
                             if lastPosition then
@@ -1106,10 +1111,20 @@ ScriptStorage = {
                                         getgenv().anchored = true
                                         local targetPos = NPCPos and (NPCPos.Position or NPCPos)
                                         if targetPos and CaculateDistance(targetPos) > 10 then
+                                            local MoveDeadline = os.clock() + 30
                                             repeat
+                                                if _G.Stop then
+                                                    getgenv().anchored = false
+                                                    return nil
+                                                end
                                                 task.wait()
                                                 TweenController.Create(targetPos)
-                                            until CaculateDistance(targetPos) < 10
+                                            until CaculateDistance(targetPos) < 10 or os.clock() >= MoveDeadline
+                                            if os.clock() >= MoveDeadline then
+                                                getgenv().anchored = false
+                                                warn("[BuyMelee] Khong toi duoc NPC trong 30s")
+                                                return nil
+                                            end
                                             task.wait(3)
                                             if Services.ReplicatedStorage and Services.ReplicatedStorage:FindFirstChild("Remotes") and Services.ReplicatedStorage.Remotes:FindFirstChild("CommF_") then
                                                 return Services.ReplicatedStorage.Remotes.CommF_:InvokeServer(...)
@@ -1454,9 +1469,10 @@ ScriptStorage = {
                 if char then
                     ScriptStorage.Connections.LocalPlayer["Melee"] = char.ChildAdded:Connect(MeleeCheck)
                 end
-                if LocalPlayer:FindFirstChild("Backpack") then
-                    ScriptStorage.Connections.LocalPlayer["Fruit"] = LocalPlayer.Backpack.ChildAdded:Connect(MeleeCheck)
-                    for _, Melee in pairs(LocalPlayer.Backpack:GetChildren()) do
+                local Backpack = LocalPlayer:FindFirstChild("Backpack")
+                if Backpack then
+                    ScriptStorage.Connections.LocalPlayer["Fruit"] = Backpack.ChildAdded:Connect(MeleeCheck)
+                    for _, Melee in pairs(Backpack:GetChildren()) do
                         pcall(function() MeleeCheck(Melee) end)
                     end
                 end
@@ -1509,7 +1525,11 @@ ScriptStorage = {
 
         print(-4)
         game.Players.LocalPlayer.CharacterAdded:Connect(
-            function(Character)
+            function(NewCharacter)
+                Character = NewCharacter
+                Humanoid = NewCharacter:FindFirstChild("Humanoid") or NewCharacter:WaitForChild("Humanoid", 5)
+                HumanoidRootPart = NewCharacter:FindFirstChild("HumanoidRootPart") or
+                    NewCharacter:WaitForChild("HumanoidRootPart", 5)
                 print("[ Debug ] re-registering events")
                 RegisterLocalPlayerEventsConnection(LocalPlayer)
             end
@@ -1517,7 +1537,8 @@ ScriptStorage = {
 
         task.spawn(
             function()
-                if LocalPlayer.Character:FindFirstChild("HasBuso") then
+                local CurrentCharacter = LocalPlayer.Character
+                if CurrentCharacter and CurrentCharacter:FindFirstChild("HasBuso") then
                     return
                 end
                 Remotes.CommF_:InvokeServer("Buso")
@@ -2118,6 +2139,26 @@ ScriptStorage = {
             }
         }
 
+        function QuestManager:IsBlacklisted(QuestId)
+            local Value = self.BlacklistedQuestIds and self.BlacklistedQuestIds[QuestId]
+            if Value == nil or Value == false then
+                return false
+            end
+            -- Gia tri 1 la blacklist vinh vien; so lon hon la moc het han.
+            if Value == true or Value == 1 then
+                return true
+            end
+            local Expiry = tonumber(Value)
+            if not Expiry then
+                return true
+            end
+            if os.time() >= Expiry then
+                self.BlacklistedQuestIds[QuestId] = nil
+                return false
+            end
+            return true
+        end
+
         local BuiltInQuests = {
             -- Sea 1
             BanditQuest1 = { { Task = { ["Bandit"] = 5 }, LevelReq = 1, Name = "Bandit" } },
@@ -2332,7 +2373,7 @@ ScriptStorage = {
                         return nil
                     end
                     for QuestID, QuestDatas in pairs(QuestManager.Quests) do
-                        if not (QuestManager.BlacklistedQuestIds and QuestManager.BlacklistedQuestIds[QuestID]) then
+                        if not QuestManager:IsBlacklisted(QuestID) then
                             local lr = QuestDatas and QuestDatas[1] and tonumber(QuestDatas[1].LevelReq)
                             if lr and lr >= DaiBien.Min and lr <= DaiBien.Max then
                                 if chanLevel and lr > PlayerLevelM1 then
@@ -2556,7 +2597,7 @@ ScriptStorage = {
                     scanned = scanned + 1
                     if scanned > 4000 then break end
                     if #out >= 300 then break end
-                    if d:IsA("GuiObject") and M3ChainVisible(d) then
+                    if (d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox")) and M3ChainVisible(d) then
                         local cuaHub = false
                         local p = d
                         for _ = 1, 8 do
@@ -2610,7 +2651,8 @@ ScriptStorage = {
                     for _, d in ipairs(node:GetDescendants()) do
                         n = n + 1
                         if n > 200 then break end
-                        if d ~= lbl and d:IsA("GuiObject") and type(d.Text) == "string" and #d.Text < 60 then
+                        if d ~= lbl and (d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox")) and
+                            type(d.Text) == "string" and #d.Text < 60 then
                             local low = string.lower(d.Text)
                             if string.find(low, "efeat") or string.find(low, "ánh bại") or string.find(low, "đánh bại")
                                 or string.find(low, "danh bai") or string.find(low, "nhiệm") or string.find(low, "quest")
@@ -2842,20 +2884,6 @@ ScriptStorage = {
         end)
 
         TweenController = {}
-        local LastestTeleportToHomePoint = 0
-        local Entries = {}
-        pcall(function()
-            local npcsFolder = game:GetService("ReplicatedStorage"):FindFirstChild("NPCs") or workspace:FindFirstChild("NPCs")
-            if npcsFolder then
-                for _, NPC in pairs(npcsFolder:GetChildren()) do
-                    if NPC.Name == "Set Home Point" and NPC:IsA("Model") then
-                        pcall(function()
-                            table.insert(Entries, NPC:GetModelCFrame())
-                        end)
-                    end
-                end
-            end
-        end)
         local function NoclipLoop()
             pcall(function()
                 local char = LocalPlayer.Character
@@ -2884,23 +2912,6 @@ ScriptStorage = {
             if Current then
                 Remotes.CommF_:InvokeServer("requestEntrance", Current)
                 return task.wait()
-            end
-        end
-        function GetEntries(Position)
-            local Nearest, Current = 9e9, nil
-            for _, Entry in Entries do
-                local Dist1 = CaculateDistance(Entry, Position)
-                if Dist1 < (CaculateDistance(Position) - 700) and Dist1 < Nearest then
-                    Nearest = Dist1
-                    Current = Entry
-                end
-            end
-            if Current then
-                if os.time() - LastestTeleportToHomePoint > 30 then
-                    for i = 1, 10, 1 do
-                        task.wait()
-                    end
-                end
             end
         end
         local lp = game.Players.LocalPlayer
@@ -2960,7 +2971,12 @@ ScriptStorage = {
                         choose = TableLocations[i]
                     end
                 end
-                min3 = (vcspos - game.Players.LocalPlayer.Character.HumanoidRootPart.Position).Magnitude
+                local CurrentCharacter = lp.Character
+                local RootPart = CurrentCharacter and CurrentCharacter:FindFirstChild("HumanoidRootPart")
+                if not RootPart then
+                    return false
+                end
+                min3 = (vcspos - RootPart.Position).Magnitude
                 if min2 <= min3 then
                     return choose
                 end
@@ -3217,10 +3233,20 @@ ScriptStorage = {
                     SetTask("SubTask", "Buying Melee - Dragon Claw (Sea 3)")
                     getgenv().anchored = true
                     if CaculateDistance(SabiPos) > 10 then
+                        local MoveDeadline = os.clock() + 30
                         repeat
+                            if _G.Stop then
+                                getgenv().anchored = false
+                                return
+                            end
                             task.wait()
                             TweenController.Create(SabiPos)
-                        until CaculateDistance(SabiPos) < 10
+                        until CaculateDistance(SabiPos) < 10 or os.clock() >= MoveDeadline
+                        if os.clock() >= MoveDeadline then
+                            getgenv().anchored = false
+                            warn("[BuyMelee] Khong toi duoc Sabi trong 30s")
+                            return
+                        end
                         task.wait(3)
                     end
                     return Remotes.CommF_:InvokeServer("BlackbeardReward", "DragonClaw", "2")
@@ -3242,10 +3268,20 @@ ScriptStorage = {
                             getgenv().anchored = true
                             local NPCPosition = NPCPos.Position or (NPCPos and NPCPos.Position)
                             if NPCPosition and CaculateDistance(NPCPosition) > 10 then
+                                local MoveDeadline = os.clock() + 30
                                 repeat
+                                    if _G.Stop then
+                                        getgenv().anchored = false
+                                        return
+                                    end
                                     task.wait()
                                     TweenController.Create(NPCPosition)
-                                until CaculateDistance(NPCPosition) < 10
+                                until CaculateDistance(NPCPosition) < 10 or os.clock() >= MoveDeadline
+                                if os.clock() >= MoveDeadline then
+                                    getgenv().anchored = false
+                                    warn("[BuyMelee] Khong toi duoc NPC Dragon Claw trong 30s")
+                                    return
+                                end
                                 task.wait(3)
                             end
                         end
@@ -3388,7 +3424,7 @@ ScriptStorage = {
         -- Optimized FastAttack loop with Volt Actor support
         _G.FastAttackTick = 0
         local FastAttackLoop = function()
-            while task.wait(.06) do
+            while not _G.Stop and task.wait(.06) do
                 if _G.FastAttack or (os.clock() - (_G.FastAttackTick or 0) < 1.5) then
                     pcall(
                         function()
@@ -3767,7 +3803,7 @@ CombatController = {
                         local MobHumanoid = MonResult:FindFirstChild("Humanoid")
                         local MobHumanoidRootPart = MonResult:FindFirstChild("HumanoidRootPart")
 
-                        if not MobHumanoid or MobHumanoid.Health <= 0 then
+                        if not MobHumanoid or not MobHumanoidRootPart or MobHumanoid.Health <= 0 then
                             if MonResult.Name == "Don Swan" then
                                 Storage:Set("SwanDefeated", true)
                             end
@@ -3850,11 +3886,16 @@ CombatController = {
                     local Region = ScriptStorage.MobRegions[ChildName]
 
                     if not Region then
-                        local Inst =
-                            Services.Workspace.Enemies:FindFirstChild(ChildName) or
+                        local Enemies = workspace:FindFirstChild("Enemies")
+                        local Inst = (Enemies and Enemies:FindFirstChild(ChildName)) or
                             game.ReplicatedStorage:FindFirstChild(ChildName)
 
-                        Region = Inst and {Inst:GetPrimaryPartCFrame().p}
+                        if Inst then
+                            local Ok, Position = pcall(function()
+                                return Inst:GetPrimaryPartCFrame().p
+                            end)
+                            Region = Ok and {Position} or nil
+                        end
                     end
 
                     if not Region and MobPositionsFallback and MobPositionsFallback[ChildName] then
@@ -4229,21 +4270,13 @@ FunctionsHandler = {
                     return
                 end
                 
-                local Level = ScriptStorage.PlayerData.Level
-                if Level < 10 then
-                    return 1
-                elseif Level < 70 then
-                    return 2
-                else
-                    return 4
-                end
-                return true
+                return 4
             end
         )
 
         FunctionsHandler.LevelFarm:RegisterMethod(
             "Start",
-            function(Level)
+            function()
                 -- if SeaIndex == 1 then 
                 --     if getrenv()._G.ServerData.ExpBoost - (tick() - getrenv()._G.ServerData.ExpBoostTick) < 60*60 then 
                 --         local args = {
@@ -4326,8 +4359,6 @@ FunctionsHandler = {
                         if PlayerLevel >= MaterialData[4][3] then
                             CombatController.Attack(MaterialData[3])
                         end
-
-                        CombatController.Attack(MaterialData[3])
                     end
 
                     BuyMelee("Godhuman", true,"Ancient Monk")
@@ -4371,7 +4402,7 @@ FunctionsHandler = {
                     if (ScriptStorage.Tools["Sweet Chalice"]) and (not SpawnReflect or os.time() - SpawnReflect > 10) then
                         task.spawn(
                             function()
-                                while not ScriptStorage.Enemies["Dough King"] and task.wait() and
+                                while not _G.Stop and not ScriptStorage.Enemies["Dough King"] and task.wait() and
                                     ScriptStorage.Tools["Sweet Chalice"] do
                                     SpawnReflect = os.time()
                                     Remotes.CommF_:InvokeServer("CakePrinceSpawner")
@@ -4434,7 +4465,7 @@ FunctionsHandler = {
                     if (not SpawnReflect or os.time() - SpawnReflect > 10) then
                         task.spawn(
                             function()
-                                while not ScriptStorage.Enemies["Cake Prince"] and task.wait()  do
+                                while not _G.Stop and not ScriptStorage.Enemies["Cake Prince"] and task.wait() do
                                     SpawnReflect = os.time()
                                     Remotes.CommF_:InvokeServer("CakePrinceSpawner")
                                 end
@@ -4494,17 +4525,7 @@ FunctionsHandler = {
                     end
                 end
 
-                if Level == 1 then
-                    SetTask("MainTask", "Level Farming | Skip Mode | Floor " .. Level)
-                    CombatController.Attack("Sky Bandit")
-                elseif Level == 2 then
-                    SetTask("MainTask", "Level Farming | Skip Mode | Floor " .. Level)
-                     CombatController.Attack({"Royal Soldier", "Royal Squad"})
-                elseif Level == 3 then
-                    SetTask("MainTask", "Level Farming | Skip Mode | Floor " .. Level)
-                    CombatController.Attack({"Royal Soldier", "Royal Squad"})
-                elseif Level == 4 then
-                    local MonName, NpcPosition, QuestId, QuestIndex, QuestTitle = QuestManager:GetCurrentQuest()
+                local MonName, NpcPosition, QuestId, QuestIndex, QuestTitle = QuestManager:GetCurrentQuest()
                     -- [M3] Nguon tin cu (PlayerGui.Main.Quest.Visible) khong ton tai trong
                     -- build game hien tai -> luc nao cung false. Nay dung M3PanelNhiemVu:
                     -- panel cu -> quet HUD dem "x/y" -> an han sau khi vua claim.
@@ -4793,7 +4814,6 @@ FunctionsHandler = {
                             end
                         end
                     end
-                end
             end
         )
         -- LP Controller
@@ -4801,7 +4821,10 @@ FunctionsHandler = {
         FunctionsHandler.LocalPlayerController:RegisterMethod(
             "EquipTool",
             function(Tool)
-                if not Humanoid then
+                local CurrentCharacter = LocalPlayer.Character
+                local CurrentHumanoid = CurrentCharacter and CurrentCharacter:FindFirstChild("Humanoid")
+                local Backpack = LocalPlayer:FindFirstChild("Backpack")
+                if not CurrentHumanoid or not Backpack then
                     return
                 end
 
@@ -4818,12 +4841,12 @@ FunctionsHandler = {
                 end
 
                 for _, Key in ipairs(Keys) do
-                    for _, Item in LocalPlayer.Backpack:GetChildren() do
+                    for _, Item in Backpack:GetChildren() do
                         if
                             Item:IsA("Tool") and Item.Name ~= "Tool" and
                                 (Item.Name == Key or Item.ToolTip == Key)
                          then
-                            LocalPlayer.Character:WaitForChild "Humanoid":EquipTool(Item)
+                            CurrentHumanoid:EquipTool(Item)
                             return
                         end
                     end
@@ -4835,7 +4858,8 @@ FunctionsHandler = {
             "ToggleAbilities",
             function(Ability, State)
                 if Ability == "Buso" then
-                    if  LocalPlayer.Character:FindFirstChild('HasBuso') == nil or State then
+                    local CurrentCharacter = LocalPlayer.Character
+                    if (not CurrentCharacter or CurrentCharacter:FindFirstChild("HasBuso") == nil) or State then
                         Remotes.CommF_:InvokeServer("Buso")
                     end
                 elseif Ability == "Observation" then
@@ -4947,12 +4971,11 @@ FunctionsHandler = {
                 print("[ Debug ] Saber quest indexes", Progress)
                 if not Progress then
                     FunctionsHandler.Saber.Methods.Refresh:Call()
-                    return FunctionsHandler.Saber.Methods.Start:Call()
+                    return
                 elseif Progress == 0 then
                 elseif os.time() - LastestRefreshSenque > 60 then
                     FunctionsHandler.Saber.Methods.Refresh:Call()
-
-                    return FunctionsHandler.Saber.Methods.Start:Call()
+                    return
                 else
                     if Progress == 1 then
                         local Questplates = FunctionsHandler.Saber.Methods.GetQuestplates:Call()
@@ -4960,23 +4983,14 @@ FunctionsHandler = {
                         for Index, Questplate in Questplates do
                             SetTask("MainTask", "Saber Quest | Quest Plates | Touching " .. Index .. "/5")
                             -- Safety check: Ensure Questplate and Button exist before loop
-                            if Questplate and Questplate:FindFirstChild("Button") then
-                                local LoopStartTime = os.time()
-                                local MaxLoopDuration = 60  -- 1 minute max
-                                while CaculateDistance(Questplate.Button.CFrame) > 20 do
-                                    -- Timeout check to prevent infinite loop
-                                    if os.time() - LoopStartTime > MaxLoopDuration then
-                                        print("[Saber Quest] Loop timeout, breaking")
-                                        break
-                                    end
-                                    
-                                    -- Re-check Questplate exists
-                                    if not Questplate or not Questplate:FindFirstChild("Button") then
-                                        break
-                                    end
-                                    
-                                    task.wait(0.5)  -- Added delay to reduce FPS impact
-                                    TweenController.Create(Questplate.Button.CFrame)
+                            local Button = Questplate and Questplate:FindFirstChild("Button")
+                            if Button then
+                                local LoopStartTime = os.clock()
+                                local MaxLoopDuration = 60
+                                while not _G.Stop and Button.Parent and CaculateDistance(Button.CFrame) > 20 and
+                                    os.clock() - LoopStartTime <= MaxLoopDuration do
+                                    task.wait(0.5)
+                                    TweenController.Create(Button.CFrame)
                                 end
                             else
                                 print("[Saber Quest] Questplate.Button not found")
@@ -4995,7 +5009,11 @@ FunctionsHandler = {
                         if ScriptStorage.Tools.Cup then
                             FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call("Cup")
                             task.wait(1)
-                            Remotes.CommF_:InvokeServer("ProQuestProgress", "FillCup", LocalPlayer.Character.Cup)
+                            local CurrentCharacter = LocalPlayer.Character
+                            local Cup = CurrentCharacter and CurrentCharacter:FindFirstChild("Cup")
+                            if Cup then
+                                Remotes.CommF_:InvokeServer("ProQuestProgress", "FillCup", Cup)
+                            end
                         end
 
                         Remotes.CommF_:InvokeServer("ProQuestProgress", "SickMan")
@@ -5536,32 +5554,39 @@ FunctionsHandler = {
                             )
                         )
                     else
-                        LocalPlayer = game.Players.LocalPlayer
-                        LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(-1836, 11, 1714)
+                        local function SetRootPosition(Position, Delay)
+                            if _G.Stop then
+                                return false
+                            end
+                            local CurrentCharacter = LocalPlayer.Character
+                            local RootPart = CurrentCharacter and CurrentCharacter:FindFirstChild("HumanoidRootPart")
+                            if not RootPart then
+                                return false
+                            end
+                            RootPart.CFrame = Position
+                            if Delay then
+                                task.wait(Delay)
+                            end
+                            return true
+                        end
+
+                        if not SetRootPosition(CFrame.new(-1836, 11, 1714), 0.5) then return end
                         alert("1")
-                        task.wait(.5)
-                        LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(-1850.49329, 13.1789551, 1750.89685)
+                        if not SetRootPosition(CFrame.new(-1850.49329, 13.1789551, 1750.89685), 1) then return end
                         alert("2")
-                        task.wait(1)
-                        LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(-1858.87305, 19.3777466, 1712.01807)
+                        if not SetRootPosition(CFrame.new(-1858.87305, 19.3777466, 1712.01807), 1) then return end
                         alert("3")
-                        task.wait(1)
-                        LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(-1803.94324, 16.5789185, 1750.89685)
-                        task.wait(1)
+                        if not SetRootPosition(CFrame.new(-1803.94324, 16.5789185, 1750.89685), 1) then return end
                         alert("4")
-                        LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(-1858.55835, 16.8604317, 1724.79541)
-                        task.wait(1)
+                        if not SetRootPosition(CFrame.new(-1858.55835, 16.8604317, 1724.79541), 1) then return end
                         alert("5")
-                        LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(-1869.54224, 15.987854, 1681.00659)
-                        task.wait(1)
+                        if not SetRootPosition(CFrame.new(-1869.54224, 15.987854, 1681.00659), 1) then return end
                         alert("6")
-                        LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(-1800.0979, 16.4978027, 1684.52368)
-                        task.wait(1)
+                        if not SetRootPosition(CFrame.new(-1800.0979, 16.4978027, 1684.52368), 1) then return end
                         alert("7")
-                        LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(-1819.26343, 14.795166, 1717.90625)
-                        task.wait(1)
+                        if not SetRootPosition(CFrame.new(-1819.26343, 14.795166, 1717.90625), 1) then return end
                         alert("8")
-                        LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(-1813.51843, 14.8604736, 1724.79541)
+                        SetRootPosition(CFrame.new(-1813.51843, 14.8604736, 1724.79541))
                     end
                 end
             end
@@ -5603,9 +5628,14 @@ FunctionsHandler = {
                     if not Check1 then
                         if Check2 and Check2.Transparency == 0 then
                             SetTask("MainTask", "Auto Race V2 - Collecting Flower " .. i)
-                            while not ScriptStorage.Tools["Flower " .. i] do
+                            local FlowerDeadline = os.clock() + 30
+                            while not _G.Stop and not ScriptStorage.Tools["Flower " .. i] and
+                                os.clock() < FlowerDeadline do
                                 task.wait()
                                 TweenController.Create(Check2.CFrame + Vector3.new(0, math.random(-1, 2), 0))
+                            end
+                            if _G.Stop or not ScriptStorage.Tools["Flower " .. i] then
+                                return
                             end
                         end
                     end
@@ -5616,8 +5646,10 @@ FunctionsHandler = {
                     CombatController.Attack("Swan Pirate")
                 else
                     SetTask("MainTask", "Auto Race V2 - Idling")
-                    if LocalPlayer.Character.HumanoidRootPart.CFrame.Y < 50000 then
-                        TweenController.Create(LocalPlayer.Character.HumanoidRootPart.CFrame + Vector3.new(0, 50, 0))
+                    local CurrentCharacter = LocalPlayer.Character
+                    local RootPart = CurrentCharacter and CurrentCharacter:FindFirstChild("HumanoidRootPart")
+                    if RootPart and RootPart.CFrame.Y < 50000 then
+                        TweenController.Create(RootPart.CFrame + Vector3.new(0, 50, 0))
                     end
 
                     Remotes.CommF_:InvokeServer("Alchemist", "3")
@@ -5699,7 +5731,11 @@ FunctionsHandler = {
                 if FunctionsHandler.RaidController.Methods.GetCurrentRaidIsland:Call() then
                     pcall(
                         function()
-                            LocalPlayer.Character.Humanoid.Health = 0
+                            local CurrentCharacter = LocalPlayer.Character
+                            local CurrentHumanoid = CurrentCharacter and CurrentCharacter:FindFirstChild("Humanoid")
+                            if CurrentHumanoid then
+                                CurrentHumanoid.Health = 0
+                            end
                         end
                     )
                 end
@@ -5835,18 +5871,29 @@ FunctionsHandler = {
         FunctionsHandler.RaidController:RegisterMethod(
             "GetCurrentRaidIsland",
             function()
-                PlayerPosition = LocalPlayer.Character.HumanoidRootPart.CFrame
+                local Character = LocalPlayer.Character
+                local Root = Character and Character:FindFirstChild("HumanoidRootPart")
+                if not Root then
+                    return
+                end
+                PlayerPosition = Root.CFrame
                 IslandsList = {{}, {}, {}, {}, {}}
+                local WorldOrigin = workspace:FindFirstChild("_WorldOrigin")
+                local Locations = WorldOrigin and WorldOrigin:FindFirstChild("Locations")
+                if not Locations then
+                    return
+                end
 
-                for _, Island in workspace["_WorldOrigin"].Locations:GetChildren() do
+                for _, Island in Locations:GetChildren() do
                     if
                         string.find(Island.Name, "Island ") and
                             CaculateDistance(Island.Position, Vector3.new(0, 0, 0)) > 7000
                      then
                         (function()
-                            local IslandIndex = string.gsub(Island.Name, "Island ", "")
-                            local IslandIndex = tonumber(IslandIndex)
-                            table.insert(IslandsList[IslandIndex], Island)
+                            local IslandIndex = tonumber(string.gsub(Island.Name, "Island ", ""))
+                            if IslandIndex and IslandsList[IslandIndex] then
+                                table.insert(IslandsList[IslandIndex], Island)
+                            end
                         end)()
                     end
                 end
@@ -5864,10 +5911,19 @@ FunctionsHandler = {
         )
 
         function CheckSpecialMicrochip()
-            for _, v in {LocalPlayer.Character:GetChildren(), LocalPlayer.Backpack:GetChildren()} do
-                for _, v in v do
-                    if v.Name == "Special Microchip" then
-                        return v
+            local Character = LocalPlayer.Character
+            if Character then
+                for _, Item in Character:GetChildren() do
+                    if Item.Name == "Special Microchip" then
+                        return Item
+                    end
+                end
+            end
+            local Backpack = LocalPlayer:FindFirstChild("Backpack")
+            if Backpack then
+                for _, Item in Backpack:GetChildren() do
+                    if Item.Name == "Special Microchip" then
+                        return Item
                     end
                 end
             end
@@ -6125,10 +6181,12 @@ FunctionsHandler = {
                             then
                                 if not ScriptStorage.Melees[Melee] or ScriptStorage.Melees[Melee] == 0 then
                                     _G.LoggedMeleeReady_ = _G.LoggedMeleeReady_ or {}
-                                    if not _G.LoggedMeleeReady_[Melee] then
-                                        _G.LoggedMeleeReady_[Melee] = true
+                                    local Now = os.clock()
+                                    local LastAttempt = tonumber(_G.LoggedMeleeReady_[Melee])
+                                    if not LastAttempt or Now - LastAttempt >= 30 then
                                         print("Da du dieu kien mua " .. Melee .. ". Dang tien hanh mua...")
-                                        pcall(function() Data.Buy() end)
+                                        local BuyOk = pcall(Data.Buy)
+                                        _G.LoggedMeleeReady_[Melee] = BuyOk and Now or nil
                                     end
                                 end
                             end
@@ -6349,9 +6407,13 @@ FunctionsHandler = {
                             -- biet LoadFruit/Select da that bai o buoc nao.
                             local dsTool = {}
                             pcall(function()
-                                for _, v in { LocalPlayer.Backpack:GetChildren(),
-                                    LocalPlayer.Character and LocalPlayer.Character:GetChildren() or {} } do
-                                    for _, Item in ipairs(v) do
+                                local Containers = {}
+                                local Backpack = LocalPlayer:FindFirstChild("Backpack")
+                                local CurrentCharacter = LocalPlayer.Character
+                                if Backpack then table.insert(Containers, Backpack) end
+                                if CurrentCharacter then table.insert(Containers, CurrentCharacter) end
+                                for _, Container in ipairs(Containers) do
+                                    for _, Item in ipairs(Container:GetChildren()) do
                                         if Item:IsA("Tool") and #dsTool < 12 then
                                             table.insert(dsTool, Item.Name)
                                         end
@@ -6373,7 +6435,10 @@ FunctionsHandler = {
                         -- 🔧 [ĐÃ SỬA]: Đặt mục tiêu kiểm tra khoảng cách là cái nút bấm, KHÔNG PHẢI NPC
                         local TargetPosition = (SeaIndex == 3) and Vector3.new(-5008.51, 313.85, -2817.10) or RaidButton.Position
                         
-                        repeat task.wait() 
+                        repeat task.wait()
+                            if _G.Stop then
+                                return
+                            end
                             if os.time() - tweenStartTime > 60 then
                                 -- [M9] Ben cu `return` o day ma QUEN mo khoa, trong khi
                                 -- LevelFarm.Refresh (4126) ngung FAM khi IsInRaidProcess =
@@ -6408,6 +6473,9 @@ FunctionsHandler = {
 
                         local RaidStarted = false
                         repeat
+                            if _G.Stop then
+                                return
+                            end
                             task.wait(0.5)
                             local CheckIsland = FunctionsHandler.RaidController.Methods.GetCurrentRaidIsland:Call()
                             -- [M10] Dao vua xuat co the o xa hon 2000 studs luc vao ->
@@ -6458,7 +6526,7 @@ FunctionsHandler = {
                     if CurrentIsland then
                         FunctionsHandler.RaidController:Set("IsInRaidProcess", true)
                         
-                        while true do
+                        while not _G.Stop do
                             task.wait(1)
                             -- [M10] Dao gan (van dung de bay toi) HOAC chi can model
                             -- "Island N" con day la tinh nhu dang o trong raid.
@@ -6490,7 +6558,7 @@ FunctionsHandler = {
                             local Found = false
                             for _, Mon in GetMonAsSortedRange() do
                                 local StartTick1 = os.time()
-                                while Mon and Mon:FindFirstChild("HumanoidRootPart") and
+                                while not _G.Stop and Mon and Mon:FindFirstChild("HumanoidRootPart") and
                                     Mon:FindFirstChild("Humanoid") and Mon.Humanoid.Health > 0 and
                                     CaculateDistance(Mon.HumanoidRootPart.Position) < 1000 and
                                     os.time() - StartTick1 < 60 and
@@ -6789,10 +6857,18 @@ FunctionsHandler = {
                 elseif Type == "Previous Hero" then
                     Remotes.CommF_:InvokeServer("BuyElectricClaw", "Start")
                     task.wait(3)
+                    local MoveDeadline = os.clock() + 30
                     repeat
+                        if _G.Stop then
+                            return
+                        end
                         task.wait()
                         TweenController.Create(CFrame.new(-12548, 332.378 + math.random(-2, 2), -7617))
-                    until game.Players.LocalPlayer:DistanceFromCharacter(Vector3.new(-12548, 332.378, -7617)) < 30
+                    until game.Players.LocalPlayer:DistanceFromCharacter(Vector3.new(-12548, 332.378, -7617)) < 30 or
+                        os.clock() >= MoveDeadline
+                    if _G.Stop or os.clock() >= MoveDeadline then
+                        return
+                    end
 
                     Data = MeleePrices["Electric Claw"]
                     Data.Buy(1)
@@ -6919,43 +6995,75 @@ FunctionsHandler = {
         FunctionsHandler.ThirdSeaPuzzle:RegisterMethod(
             "Start",
             function()
-                local State = FunctionsHandler.ThirdSeaPuzzle:Get("State")
+                if _G.Stop or not FunctionsHandler.ThirdSeaPuzzle:Get("State") then
+                    return
+                end
+                if FunctionsHandler.ThirdSeaPuzzle:Get("AttackActive") then
+                    return
+                end
 
                 alert("1093", "start")
-                if State then
-                    alert("1095", "case test")
-                    repeat
-                        task.wait(1)
-                        alert("1096", "fire")
-                        print("StartResponse", Remotes.CommF_:InvokeServer("ZQuestProgress", "Begin"))
-                    until CaculateDistance(Vector3.new(0, 0, 0)) > 20000
-
-                    task.spawn(
-                        function()
-                            alert("1102", "rejoin")
-                            task.wait(30)
-                            -- [M11] Day la rejoin TREN THREAD RIENG, no no SAU 30s bat ke
-                            -- luc do dang giua RAID -> "thoat ra mat". Dang raid thi bo qua.
-                            if M11DangRaid and M11DangRaid() then
-                                print("[M11] ThirdSeaPuzzle hen rejoin luc dang RAID -> Huy rejoin")
-                                return
-                            end
-                            SafeRejoinOrHop("Rejoin")
-                       end
-                    )
-
-                    alert("attack")
-                    -- [M11] Vong NAY chay o thread rieng va KHONG CO DIEU KIEN THOAT ->
-                    -- mot lan ThirdSeaPuzzle bat dau la no keo nhan vat di theo "rip_indra"
-                    -- (Attack -> khu vuc -> TweenController.Create) MAI MAI, ke ca luc
-                    -- dang trong RAID. Day la thu pham "vua load map raid la bay di luon,
-                    -- ko biet trung nhiem vu gi". Dang raid thi vong nay nghi.
-                    while task.wait() do
-                        if not M11DangRaid() then
-                            CombatController.Attack("rip_indra")
-                        end
+                alert("1095", "case test")
+                local BeginDeadline = os.clock() + 30
+                repeat
+                    if _G.Stop then
+                        return
                     end
+                    task.wait(1)
+                    alert("1096", "fire")
+                    local Ok, Response = pcall(function()
+                        return Remotes.CommF_:InvokeServer("ZQuestProgress", "Begin")
+                    end)
+                    print("StartResponse", Response)
+                until CaculateDistance(Vector3.new(0, 0, 0)) > 20000 or os.clock() >= BeginDeadline
+                if _G.Stop or os.clock() >= BeginDeadline then
+                    return
                 end
+
+                FunctionsHandler.ThirdSeaPuzzle:Set("AttackActive", true)
+                task.spawn(
+                    function()
+                        alert("1102", "rejoin")
+                        task.wait(30)
+                        if _G.Stop or not FunctionsHandler.ThirdSeaPuzzle:Get("AttackActive") or
+                            (M11DangRaid and M11DangRaid()) then
+                            return
+                        end
+                        SafeRejoinOrHop("Rejoin")
+                    end
+                )
+
+                alert("attack")
+                task.spawn(
+                    function()
+                        local AttackDeadline = os.clock() + 180
+                        while not _G.Stop and task.wait(1) do
+                            if os.clock() >= AttackDeadline then
+                                FunctionsHandler.ThirdSeaPuzzle:Set("State", nil)
+                                break
+                            end
+                            if M11DangRaid and M11DangRaid() then
+                                break
+                            end
+                            CombatController.Attack("rip_indra")
+                            if _G.Stop then
+                                break
+                            end
+                            local Ok, Progress = pcall(function()
+                                return Remotes.CommF_:InvokeServer("ZQuestProgress", "Check")
+                            end)
+                            if not Ok or Progress == nil then
+                                break
+                            end
+                            local ProgressNumber = tonumber(Progress)
+                            if ProgressNumber and ProgressNumber ~= 0 then
+                                FunctionsHandler.ThirdSeaPuzzle:Set("State", false)
+                                break
+                            end
+                        end
+                        FunctionsHandler.ThirdSeaPuzzle:Set("AttackActive", false)
+                    end
+                )
             end
         )
 
@@ -7232,10 +7340,14 @@ FunctionsHandler = {
             "Start",
             function(State)
                 if State == 7 then
-                    while CaculateDistance(CFrame.new(-8654, 140, 6167)) > 5 do
+                    local Target = CFrame.new(-8654, 140, 6167)
+                    local MoveDeadline = os.clock() + 30
+                    while not _G.Stop and CaculateDistance(Target) > 5 and os.clock() < MoveDeadline do
                         task.wait()
-
-                        TweenController.Create(CFrame.new(-8654, 140, 6167))
+                        TweenController.Create(Target)
+                    end
+                    if _G.Stop or CaculateDistance(Target) > 5 then
+                        return
                     end
                     SoulGuitarProcess = Remotes.CommF_:InvokeServer("gravestoneEvent", 2, true)
                 elseif State == 1 then
@@ -7259,34 +7371,49 @@ FunctionsHandler = {
                     end
 
                     local Objects = {}
+                    local Enemies = workspace:FindFirstChild("Enemies")
 
-                    for _, Entity in Services.Workspace.Enemies:GetChildren() do
-                        if Entity.name == "Living Zombie" then
-                            table.insert(Objects, Entity)
+                    if Enemies then
+                        for _, Entity in Enemies:GetChildren() do
+                            if Entity.Name == "Living Zombie" then
+                                table.insert(Objects, Entity)
+                            end
                         end
                     end
 
                     if #Objects < 6 then
                         SetTask("MainTask", "Soul Guitar task 1 / 5: waiting until entity spawn")
-                        TweenController.Create(ScriptStorage.MobRegions["Living Zombie"][1] + Vector3.new(0, 30, 0))
+                        local SpawnPosition = M3ViTriBaiQuai("Living Zombie")
+                        if SpawnPosition then
+                            TweenController.Create(SpawnPosition + Vector3.new(0, 30, 0))
+                        end
                     else
-                        local StartTime19 = os.time()
+                        local StartTime19 = os.clock()
                         for Idx, Object in Objects do
-                            while task.wait() and Object.Humanoid.Health > 7000 do
+                            while not _G.Stop and task.wait() do
+                                local Humanoid = Object:FindFirstChild("Humanoid")
+                                local Root = Object:FindFirstChild("HumanoidRootPart")
+                                if not Object.Parent or not Humanoid or not Root or Humanoid.Health <= 7000 then
+                                    break
+                                end
+                                if os.clock() - StartTime19 > 60 then
+                                    break
+                                end
                                 SetTask("MainTask", "Soul Guitar task 1 / 5: Hit mob " .. Idx .. " / 6")
                                 FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call("Melee")
-                                if os.time() - StartTime19 > 60 then
-                                end
-
-                                TweenController.Create(Object.HumanoidRootPart.CFrame + Vector3.new(0, 50, 0))
+                                TweenController.Create(Root.CFrame + Vector3.new(0, 50, 0))
                                 AttackController:Attack()
+                            end
+                            if _G.Stop or os.clock() - StartTime19 > 60 then
+                                return
                             end
                         end
                         SetTask("MainTask", "Soul Guitar task 1 / 5: Attack")
-                        while workspace.Enemies:FindFirstChild("Living Zombie") and task.wait() do
-                            if os.time() - StartTime19 > 60 then
+                        while not _G.Stop and Enemies and Enemies.Parent and
+                            Enemies:FindFirstChild("Living Zombie") and task.wait() do
+                            if os.clock() - StartTime19 > 60 then
+                                break
                             end
-
                             CombatController.Attack("Living Zombie")
                         end
                     end
@@ -7296,10 +7423,16 @@ FunctionsHandler = {
                         print("[Soul Guitar] Haunted Castle not found")
                         return
                     end
-                    while CaculateDistance(CFrame.new(-8800, 178, 6033)) > 10 do
+                    local PlacardTarget = CFrame.new(-8800, 178, 6033)
+                    local MoveDeadline = os.clock() + 30
+                    while not _G.Stop and CaculateDistance(PlacardTarget) > 10 and
+                        os.clock() < MoveDeadline do
                         task.wait()
                         SetTask("MainTask", "Soul Guitar task 2 / 5: completing placards")
-                        TweenController.Create(CFrame.new(-8800, 178, 6033))
+                        TweenController.Create(PlacardTarget)
+                    end
+                    if _G.Stop or CaculateDistance(PlacardTarget) > 10 then
+                        return
                     end
 
                     for Placard, Side in {
@@ -7325,33 +7458,47 @@ FunctionsHandler = {
                             return
                         end
                         local DepTraiv4 = HauntedCastle.Tablet
-                        for i, v in pairs(BlankTablets) do
-                            local x = DepTraiv4[v]
-                            if x.Line.Rotation.Z ~= 0 then
+                        for _, SegmentName in ipairs(BlankTablets) do
+                            local Segment = DepTraiv4:FindFirstChild(SegmentName)
+                            local Line = Segment and Segment:FindFirstChild("Line")
+                            local ClickDetector = Segment and Segment:FindFirstChild("ClickDetector")
+                            if Line and ClickDetector and Line.Rotation.Z ~= 0 then
+                                local PuzzleDeadline = os.clock() + 20
                                 repeat
+                                    if _G.Stop then return end
                                     task.wait()
-                                    fireclickdetector(x.ClickDetector)
-                                until x.Line.Rotation.Z == 0
+                                    fireclickdetector(ClickDetector)
+                                until Line.Rotation.Z == 0 or os.clock() >= PuzzleDeadline
+                                if Line.Rotation.Z ~= 0 then
+                                    return
+                                end
                             end
                         end
-                        for i, v in pairs(Trophy) do
-                            local HauntedCastle = workspace.Map:FindFirstChild("Haunted Castle")
-                            if not HauntedCastle or not HauntedCastle:FindFirstChild("Trophies") or not HauntedCastle.Trophies:FindFirstChild("Quest") or not HauntedCastle.Trophies.Quest:FindFirstChild(v) or not HauntedCastle.Trophies.Quest[v]:FindFirstChild("Handle") then
-                                print("[Soul Guitar] Trophies structure not found for", v)
-                                break
+                        for SegmentName, TrophyName in pairs(Trophy) do
+                            local Trophies = HauntedCastle:FindFirstChild("Trophies")
+                            local Quest = Trophies and Trophies:FindFirstChild("Quest")
+                            local TrophyModel = Quest and Quest:FindFirstChild(TrophyName)
+                            local Handle = TrophyModel and TrophyModel:FindFirstChild("Handle")
+                            local Segment = DepTraiv4:FindFirstChild(SegmentName)
+                            local Line = Segment and Segment:FindFirstChild("Line")
+                            local ClickDetector = Segment and Segment:FindFirstChild("ClickDetector")
+                            if not Handle or not Line or not ClickDetector then
+                                print("[Soul Guitar] Trophies structure not found for", TrophyName)
+                                return
                             end
-                            local x = HauntedCastle.Trophies.Quest[v].Handle.CFrame
-                            x = tostring(x)
-                            x = x:split(", ")[4]
-                            local c = "180"
-                            if x == "1" or x == "-1" then
-                                c = "90"
-                            end
-                            if not string.find(tostring(DepTraiv4[i].Line.Rotation.Z), c) then
+                            local Axis = tostring(Handle.CFrame):split(", ")[4]
+                            local TargetRotation = (Axis == "1" or Axis == "-1") and "90" or "180"
+                            if not string.find(tostring(Line.Rotation.Z), TargetRotation) then
+                                local PuzzleDeadline = os.clock() + 20
                                 repeat
+                                    if _G.Stop then return end
                                     task.wait()
-                                    fireclickdetector(DepTraiv4[i].ClickDetector)
-                                until string.find(tostring(DepTraiv4[i].Line.Rotation.Z), c)
+                                    fireclickdetector(ClickDetector)
+                                until string.find(tostring(Line.Rotation.Z), TargetRotation) or
+                                    os.clock() >= PuzzleDeadline
+                                if not string.find(tostring(Line.Rotation.Z), TargetRotation) then
+                                    return
+                                end
                             end
                         end
                     end
@@ -7368,11 +7515,17 @@ FunctionsHandler = {
                                 if not x then
                                     return
                                 end
-                                if x.BrickColor.Name ~= v then
+                                local ClickDetector = x:FindFirstChild("ClickDetector")
+                                if ClickDetector and x.BrickColor.Name ~= v then
+                                    local PuzzleDeadline = os.clock() + 20
                                     repeat
+                                        if _G.Stop then return end
                                         task.wait()
-                                        fireclickdetector(x.ClickDetector)
-                                    until x.BrickColor.Name == v
+                                        fireclickdetector(ClickDetector)
+                                    until x.BrickColor.Name == v or os.clock() >= PuzzleDeadline
+                                    if x.BrickColor.Name ~= v then
+                                        return
+                                    end
                                 end
                             end
                         )
@@ -7429,11 +7582,19 @@ FunctionsHandler = {
                     local TurtleMap = workspace.Map.Turtle.QuestTorches
 
                     for TorchIndex = 1, 5, 1 do
-                        if TurtleMap:FindFirstChild("Torch" .. TorchIndex) then
+                        local Torch = TurtleMap:FindFirstChild("Torch" .. TorchIndex)
+                        local Particles = Torch and Torch:FindFirstChild("Particles")
+                        local Main = Particles and Particles:FindFirstChild("Main")
+                        if Torch and Main then
+                            local TorchDeadline = os.clock() + 30
                             repeat
+                                if _G.Stop then return end
                                 task.wait()
-                                TweenController.Create(TurtleMap:FindFirstChild("Torch" .. TorchIndex).CFrame)
-                            until TurtleMap:FindFirstChild("Torch" .. TorchIndex).Particles.Main.Enabled
+                                TweenController.Create(Torch.CFrame)
+                            until Main.Enabled or os.clock() >= TorchDeadline
+                            if not Main.Enabled then
+                                return
+                            end
                         end
                     end
                 elseif State == 2 then
@@ -7599,58 +7760,57 @@ FunctionsHandler = {
         spawn(
             function()
                 pcall(GetServers)
-                while task.wait(180) do
+                while not _G.Stop and task.wait(180) do
                     pcall(GetServers)
                 end
             end
         )
 
         function Hop(Reason, MaxPlayers, ForcedRegion)
-            local Servers = GetServers() or {}
-            local ArrayServers = {}
-
-            for i, v in pairs(Servers) do
-                table.insert(
-                    ArrayServers,
-                    {
-                        JobId = i,
-                        Players = v.Count,
-                        LastUpdate = v.__LastUpdate,
-                        Region = v.Region
-                    }
-                )
+            if _G.Stop then
+                return false
             end
-            print(#ArrayServers, "servers received")
+            local Servers = GetServers() or {}
+            local Candidates = {}
 
-            for i = 1, #ArrayServers do
-                while task.wait() do
-                    local Index = math.random(1, #ArrayServers)
-                    ServerData = ArrayServers[Index]
-                    if ServerData then
-                        if not MaxPlayers or ServerData.Players < MaxPlayers then
-                            if not ForcedRegion or ServerData.Region == ForcedRegion then
-                                print(
-                                    "Found Server:",
-                                    ServerData.JobId,
-                                    "Player Count:",
-                                    ServerData.Players,
-                                    "Region:",
-                                    ServerData.Region
-                                )
-                                break
-                            end
-                        end
+            for JobId, Data in pairs(Servers) do
+                if type(Data) == "table" then
+                    local Players = tonumber(Data.Count)
+                    if (not MaxPlayers or (Players and Players < MaxPlayers)) and
+                        (not ForcedRegion or Data.Region == ForcedRegion) then
+                        table.insert(Candidates, {
+                            JobId = JobId,
+                            Players = Players,
+                            LastUpdate = Data.__LastUpdate,
+                            Region = Data.Region
+                        })
                     end
                 end
-
-                print("Teleporting to", ServerData.JobId, "...")
-                pcall(function()
-                    local browser = game:GetService("ReplicatedStorage"):WaitForChild("__ServerBrowser", 5)
-                    if browser then
-                        browser:InvokeServer("teleport", ServerData.JobId)
-                    end
-                end)
             end
+            print(#Candidates, "matching servers received")
+
+            if #Candidates == 0 then
+                warn("[Hop] Khong co server phu hop bo loc: " .. tostring(Reason))
+                return false
+            end
+
+            local ServerData = Candidates[math.random(1, #Candidates)]
+            print(
+                "Found Server:",
+                ServerData.JobId,
+                "Player Count:",
+                ServerData.Players,
+                "Region:",
+                ServerData.Region
+            )
+            print("Teleporting to", ServerData.JobId, "...")
+            local Ok = pcall(function()
+                local browser = game:GetService("ReplicatedStorage"):WaitForChild("__ServerBrowser", 5)
+                if browser then
+                    browser:InvokeServer("teleport", ServerData.JobId)
+                end
+            end)
+            return Ok
         end
         
 
@@ -7763,7 +7923,7 @@ FunctionsHandler = {
 
         spawn(
             function()
-                while task.wait(Storage.WRITE_DELAY) do
+                while not _G.Stop and task.wait(Storage.WRITE_DELAY) do
                     Storage:Save()
                 end
             end
@@ -7955,21 +8115,25 @@ FunctionsHandler = {
         local loadedTimeout = tick() + 5
         repeat task.wait(0.2) until game:IsLoaded() or tick() > loadedTimeout 
         spawn(function()
-            while wait() do 
-                    pcall(function()
-                        repeat wait() until game.Players.LocalPlayer and game.Players.LocalPlayer.Character and game.Players.LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-                    local old = tick()
-
-                    local oldpos = game.Players.LocalPlayer.Character.HumanoidRootPart.Position 
-                    repeat wait() 
-                    until tick() - old >= 5*60 or oldpos ~= game.Players.LocalPlayer.Character.HumanoidRootPart.Position 
-                    if tick() - old >= 5*60 and not (M11DangRaid and M11DangRaid()) then
-                        -- [M11] Dang raid thi KHONG tu do server (mat tien do raid); vong nay
-                        -- tu dong do lai vi tri o luot tiep theo.
+            while not _G.Stop and wait() do
+                local Character = LocalPlayer.Character
+                local Root = Character and Character:FindFirstChild("HumanoidRootPart")
+                if Root then
+                    local StartTick = tick()
+                    local OldPosition = Root.Position
+                    while not _G.Stop and tick() - StartTick < 5 * 60 do
+                        local CurrentCharacter = LocalPlayer.Character
+                        local CurrentRoot = CurrentCharacter and CurrentCharacter:FindFirstChild("HumanoidRootPart")
+                        if not CurrentRoot or CurrentRoot.Position ~= OldPosition then
+                            break
+                        end
+                        wait(1)
+                    end
+                    if not _G.Stop and tick() - StartTick >= 5 * 60 and
+                        not (M11DangRaid and M11DangRaid()) then
                         Hop("Stuck start Rejoin")
                     end
-                end)
-
+                end
             end
         end)
         
@@ -8127,7 +8291,7 @@ FunctionsHandler = {
 
         -- Chạy NearbyHopHandler định kỳ nếu người dùng chủ động bật AutoHop
         task.spawn(function()
-            while task.wait(5) do
+            while not _G.Stop and task.wait(5) do
                 -- [M11] Dang RAID thi KHONG hop server: co player khac dung canh trong 30s
                 -- (dao raid rat dong) la LowHop o day = mat toan bo tien do raid.
                 if not _G.Stop and Config and Config.Configuration and Config.Configuration.AutoHop
@@ -8168,12 +8332,12 @@ FunctionsHandler = {
         -- Optimized refresh loop with delay to reduce FPS impact
         task.spawn(
             function()
-                while task.wait(1) do  -- Changed from task.wait() to task.wait(1) to reduce FPS impact
-                    if not _G.Stop then
-                        
-                        if LocalPlayer.Character:FindFirstChild("Humanoid") and LocalPlayer.Character.Humanoid.Sit then
-                            LocalPlayer.Character.Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
-                        end
+                while not _G.Stop and task.wait(1) do
+                    local Character = LocalPlayer.Character
+                    local Humanoid = Character and Character:FindFirstChild("Humanoid")
+                    if Humanoid and Humanoid.Sit then
+                        Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+                    end
 
                         if true or RefreshDebounce ~= os.time() then
                             pcall(RefreshPlayerData)
@@ -8191,7 +8355,6 @@ FunctionsHandler = {
                             end
                             RefreshDebounce = os.time()
                         end
-                    end
                 end
             end
             
@@ -8260,7 +8423,7 @@ FunctionsHandler = {
 
         task.spawn(function()
             task.wait(15)
-            while true do
+            while not _G.Stop do
                 pcall(function()
                     if type(AddPoint) == "function" then
                         AddPoint()
@@ -8290,13 +8453,16 @@ FunctionsHandler = {
         end)
 
        
-        while task.wait() do
+        while not _G.Stop and task.wait() do
             --[[
             if not SendDataDelay or os.time() - SendDataDelay > Config.Authorize.SendDelay then 
                 SendDataDelay = os.time() 
                 pcall(SendData)
             end ]]
             local success, response = pcall(RefreshTasksData)
+            if _G.Stop then
+                break
+            end
             -- Chỉ chạy MeleesController khi KHÔNG đang trong raid
             local IsInRaid = FunctionsHandler.RaidController and FunctionsHandler.RaidController:Get("IsInRaidProcess")
             -- [M5] TRUOC DAY: MeleesController.Start:Call() chay MOI FRAME (~60 lan/giay).
