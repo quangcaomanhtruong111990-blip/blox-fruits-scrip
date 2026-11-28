@@ -689,7 +689,6 @@ function sigmahub()
                 .. " | Tác vụ hiện tại: "
                 .. tostring(ScriptStorage.Task and ScriptStorage.Task.MainTask or "N/A")
         )
-        print("
         if #ScriptStorage.ErrorLogs == 0 then
             print("✅ Tuyệt vời! Không ghi nhận bất kỳ lỗi nào, script đang chạy rất ổn định.")
         else
@@ -704,7 +703,6 @@ function sigmahub()
     getgenv().Kaitun_KiemTra = function()
         print("============================================================")
         print("🩺 [BẢNG CHẨN ĐOÁN SỨC KHỎE ACC & HỆ THỐNG KAITUN]")
-        print("
         local char = LocalPlayer.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -761,8 +759,6 @@ function sigmahub()
                     logLines,
                     "Cấp độ: " .. tostring(ScriptStorage.PlayerData and ScriptStorage.PlayerData.Level or "N/A")
                 )
-                table.insert(logLines, "
-                table.insert(logLines, "
                 for idx, item in ipairs(ScriptStorage.ErrorLogs) do
                     table.insert(
                         logLines,
