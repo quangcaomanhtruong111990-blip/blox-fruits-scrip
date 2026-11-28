@@ -303,7 +303,7 @@ end)
         NameHub.BorderColor3 = Color3.fromRGB(0, 0, 0)
         NameHub.BorderSizePixel = 0
         NameHub.Font = Enum.Font.FredokaOne
-        NameHub.Text = "4TN"
+        NameHub.Text = "5TN"
 
         local UIStroke = Instance.new("UIStroke")
         UIStroke.Parent = NameHub
@@ -3317,9 +3317,42 @@ ScriptStorage = {
         local ShootGunEvent = Net and (Net:FindFirstChild("RE/ShootGunEvent") or Net:WaitForChild("RE/ShootGunEvent", 3))
         local GunValidator = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("Validator2")
         local Register_Hit, Register_Attack = RegisterHit, RegisterAttack
+        local CombatSessionId = nil
+        local CombatSessionTick = 0
+        local AttackDebugTick = 0
+
+        local function AttackDebug(Message)
+            if os.clock() - AttackDebugTick < 10 then
+                return
+            end
+            AttackDebugTick = os.clock()
+            warn("[Attack] " .. tostring(Message))
+        end
+
+        local function ResolveCombatRemotes()
+            if RegisterAttack and RegisterHit then
+                return true
+            end
+            if Net and Net:IsA("ModuleScript") then
+                local Ok, ReqNet = pcall(function()
+                    return safe_require(Net, 1)
+                end)
+                if Ok and ReqNet and type(ReqNet) == "table" and type(ReqNet.RemoteEvent) == "function" then
+                    if not RegisterAttack then
+                        pcall(function() RegisterAttack = ReqNet:RemoteEvent("RegisterAttack", true) end)
+                    end
+                    if not RegisterHit then
+                        pcall(function() RegisterHit = ReqNet:RemoteEvent("RegisterHit", true) end)
+                    end
+                end
+            end
+            return RegisterAttack ~= nil and RegisterHit ~= nil
+        end
+
         local Funcs = {}
         local lastBladeScan = 0
         local cachedBladeHits = {}
+
         function GetAllBladeHits()
             local now = tick()
             if now - lastBladeScan < 0.2 and #cachedBladeHits > 0 then
@@ -3344,6 +3377,7 @@ ScriptStorage = {
             end
             return cachedBladeHits
         end
+
         function Getplayerhit()
             bladehits = {}
             local myChar = game.Players.LocalPlayer.Character
@@ -3367,19 +3401,34 @@ ScriptStorage = {
             return bladehits
         end
 
-        pcall(function()
-            if Net and Net:IsA("ModuleScript") and (not RegisterAttack or not RegisterHit) then
-                local reqNet = safe_require(Net, 1)
-                if reqNet and type(reqNet) == "table" and type(reqNet.RemoteEvent) == "function" then
-                    if not RegisterAttack then
-                        pcall(function() RegisterAttack = reqNet:RemoteEvent("RegisterAttack", true) end)
-                    end
-                    if not RegisterHit then
-                        pcall(function() RegisterHit = reqNet:RemoteEvent("RegisterHit", true) end)
-                    end
-                end
+        -- Combat Session ID: tomato / HaxHell
+        local function GetCombatSessionId()
+            if CombatSessionId and os.clock() - CombatSessionTick < 2 then
+                return CombatSessionId
             end
-        end)
+            CombatSessionTick = os.clock()
+            local Ok, Value = pcall(function()
+                if type(getrenv) ~= "function" or type(getupvalues) ~= "function" then
+                    return nil
+                end
+                local GlobalEnv = getrenv()
+                local Shared = GlobalEnv and GlobalEnv._G
+                local SendHitsToServer = Shared and Shared.SendHitsToServer
+                if type(SendHitsToServer) ~= "function" then
+                    return nil
+                end
+                local Upvalues = getupvalues(SendHitsToServer)
+                local CombatThread = Upvalues and Upvalues[1]
+                if not CombatThread then
+                    return nil
+                end
+                return tostring(Player.UserId):sub(2, 4) .. tostring(CombatThread):sub(11, 15)
+            end)
+            CombatSessionId = Ok and Value or nil
+            return CombatSessionId
+        end
+
+        ResolveCombatRemotes()
 
         function Funcs:Attack()
             local bladehits = {}
@@ -3391,34 +3440,50 @@ ScriptStorage = {
             end
 
             if #bladehits == 0 then
-                return
+                return false
             end
 
-            pcall(function()
-                if RegisterAttack then
-                    RegisterAttack:FireServer(0)
-                end
-            end)
+            if not ResolveCombatRemotes() then
+                AttackDebug("khong tim thay RE/RegisterAttack hoac RE/RegisterHit")
+                return false
+            end
 
             local targetHead = nil
-            local targetsTable = {}
             for r, v in pairs(bladehits) do
-                if not targetHead and v:FindFirstChild("Head") then
-                    targetHead = v.Head
+                local HitPart = v:FindFirstChild("Head") or v:FindFirstChild("HumanoidRootPart")
+                if not targetHead and HitPart then
+                    targetHead = HitPart
                 end
-                if v:FindFirstChild("HumanoidRootPart") then
-                    table.insert(targetsTable, {
-                        [1] = v,
-                        [2] = v.HumanoidRootPart
-                    })
-                end
+            end
+            if not targetHead then
+                return false
             end
 
-            if RegisterHit and targetHead and #targetsTable > 0 then
-                pcall(function()
-                    RegisterHit:FireServer(targetHead, targetsTable)
-                end)
+            local SessionId = GetCombatSessionId()
+            if not SessionId then
+                AttackDebug("khong lay duoc Combat Session ID; dung cham goi cu")
             end
+
+            local OkAttack, ErrAttack = pcall(function()
+                RegisterAttack:FireServer(0.5)
+            end)
+            if not OkAttack then
+                AttackDebug("RegisterAttack loi: " .. tostring(ErrAttack))
+                return false
+            end
+
+            local OkHit, ErrHit = pcall(function()
+                if SessionId then
+                    RegisterHit:FireServer(targetHead, {}, nil, SessionId)
+                else
+                    RegisterHit:FireServer(targetHead, {})
+                end
+            end)
+            if not OkHit then
+                AttackDebug("RegisterHit loi: " .. tostring(ErrHit))
+                return false
+            end
+            return true
         end
 
         -- Optimized FastAttack loop with Volt Actor support
@@ -3865,11 +3930,13 @@ CombatController = {
                                 end
                             end
                          
-                            FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call(
-                                    ScriptStorage.ForceToUseSword and "Sword" or "Melee"
-                                )
-
-                            AttackController:Attack(MonResult)
+                            local Weapon = ScriptStorage.ForceToUseSword and "Sword" or "Melee"
+                            local Equipped = FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call(Weapon)
+                            if Equipped then
+                                AttackController:Attack(MonResult)
+                            else
+                                AttackDebug("khong tim thay vu khi " .. Weapon .. " trong Backpack/Character")
+                            end
                             if os.time() ~= Debounce then
                                 Debounce = os.time()
                                 Count = Count + 1
@@ -4824,8 +4891,8 @@ FunctionsHandler = {
                 local CurrentCharacter = LocalPlayer.Character
                 local CurrentHumanoid = CurrentCharacter and CurrentCharacter:FindFirstChild("Humanoid")
                 local Backpack = LocalPlayer:FindFirstChild("Backpack")
-                if not CurrentHumanoid or not Backpack then
-                    return
+                if not CurrentCharacter or not CurrentHumanoid then
+                    return false
                 end
 
                 -- [M7] (user: "sao van ko DUNG VO") -> thu pham o dong 3730: moi NHIP DANH
@@ -4841,16 +4908,27 @@ FunctionsHandler = {
                 end
 
                 for _, Key in ipairs(Keys) do
-                    for _, Item in Backpack:GetChildren() do
+                    if Backpack then
+                        for _, Item in Backpack:GetChildren() do
+                            if
+                                Item:IsA("Tool") and Item.Name ~= "Tool" and
+                                    (Item.Name == Key or Item.ToolTip == Key)
+                             then
+                                CurrentHumanoid:EquipTool(Item)
+                                return true
+                            end
+                        end
+                    end
+                    for _, Item in CurrentCharacter:GetChildren() do
                         if
                             Item:IsA("Tool") and Item.Name ~= "Tool" and
                                 (Item.Name == Key or Item.ToolTip == Key)
                          then
-                            CurrentHumanoid:EquipTool(Item)
-                            return
+                            return true
                         end
                     end
                 end
+                return false
             end
         )
 
