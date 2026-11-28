@@ -2014,6 +2014,18 @@ function sigmahub()
             return
         end
         local targetCFrame = typeof(target) ~= "CFrame" and ConvertTo(CFrame, target) or target
+        if TweenInstance and TweenInstance.PlaybackState == Enum.PlaybackState.Playing then
+            if
+                TweenController._CurrentTarget
+                and (TweenController._CurrentTarget.Position - targetCFrame.Position).Magnitude < 15
+            then
+                return
+            end
+            if CaculateDistance(targetCFrame) < 5 then
+                return
+            end
+        end
+        TweenController._CurrentTarget = targetCFrame
         if TweenInstance then
             pcall(function()
                 TweenInstance:Cancel()
@@ -2084,6 +2096,12 @@ function sigmahub()
             TweenInfo.new(travelDist / travelSpeed, Enum.EasingStyle.Linear),
             { CFrame = targetCFrame }
         )
+        local CurrentTween = TweenInstance
+        CurrentTween.Completed:Connect(function(PlaybackState)
+            if TweenInstance == CurrentTween and PlaybackState ~= Enum.PlaybackState.Cancelled then
+                TweenController._CurrentTarget = nil
+            end
+        end)
         TweenInstance:Play()
     end
     local AttackModule = {}
