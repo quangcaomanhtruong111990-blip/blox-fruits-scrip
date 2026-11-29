@@ -1,14 +1,212 @@
+local NatAovSolaraBuild = "2026-11-29-07"
+
+if getgenv().NatAov_Solara_Running then
+    if getgenv().NatAov_Solara_Build ~= NatAovSolaraBuild then
+        warn("[NatAov Solara] Phiên cũ vẫn đang chạy; hãy Rejoin rồi chạy lại file này.")
+        if getgenv().NatAov_Notify then
+            pcall(getgenv().NatAov_Notify, "NatAov Solara", "Cần Rejoin để nạp bản sửa mới; phiên cũ vẫn đang chạy.")
+        end
+        return
+    end
+    getgenv().AutoKaitun = true
+    _G.Stop = false
+    if getgenv().NatAov_Solara_Refresh then
+        pcall(getgenv().NatAov_Solara_Refresh)
+    end
+    if getgenv().NatAov_Notify then
+        pcall(getgenv().NatAov_Notify, "NatAov Solara", "Script đang chạy; đã bật lại farm, không tạo vòng lặp trùng.")
+    end
+    warn("[NatAov Solara] Script đang chạy; đã bỏ qua lần chạy trùng.")
+    return
+end
+
 repeat
     task.wait()
 until game:IsLoaded() and game.Players.LocalPlayer
 
-pcall(function() loadstring(game:HttpGet("https://pastefy.app/910a5i50/raw"))() end)
+getgenv().AutoKaitun = true
+_G.Stop = false
+
+local SolaraPanel = nil
+local SolaraToggleButton = nil
+local SolaraLabels = {}
+local SolaraMainText = "Đang nạp NatAov..."
+local SolaraSubText = "Farm sẽ bắt đầu sau khi vào game."
+local SolaraTimeText = "00:00:00"
+local SolaraNoticeText = "Đã tự bật Auto Kaitun."
+local SolaraNoticeToken = 0
+local SolaraGuiParent = nil
+
+pcall(function()
+    if typeof(gethui) == "function" then
+        SolaraGuiParent = gethui()
+    end
+    if not SolaraGuiParent then
+        SolaraGuiParent = game:GetService("CoreGui")
+    end
+end)
+
+if not SolaraGuiParent then
+    pcall(function()
+        SolaraGuiParent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui", 5)
+    end)
+end
+
+if SolaraGuiParent then
+    pcall(function()
+        local oldPanel = SolaraGuiParent:FindFirstChild("NatAovSolaraPanel")
+        if oldPanel then
+            oldPanel:Destroy()
+        end
+
+        SolaraPanel = Instance.new("ScreenGui")
+        SolaraPanel.Name = "NatAovSolaraPanel"
+        SolaraPanel.ResetOnSpawn = false
+        SolaraPanel.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+        SolaraPanel.Parent = SolaraGuiParent
+
+        local frame = Instance.new("Frame")
+        frame.Name = "Main"
+        frame.Size = UDim2.fromOffset(380, 230)
+        frame.Position = UDim2.fromOffset(16, 72)
+        frame.BackgroundColor3 = Color3.fromRGB(18, 20, 28)
+        frame.BackgroundTransparency = 0.06
+        frame.BorderSizePixel = 0
+        frame.Active = true
+        frame.Parent = SolaraPanel
+
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 12)
+        corner.Parent = frame
+
+        local stroke = Instance.new("UIStroke")
+        stroke.Color = Color3.fromRGB(0, 170, 255)
+        stroke.Thickness = 2
+        stroke.Transparency = 0.15
+        stroke.Parent = frame
+
+        local function makeLabel(key, name, y, height, size, color, text)
+            local label = Instance.new("TextLabel")
+            label.Name = name
+            label.Position = UDim2.fromOffset(14, y)
+            label.Size = UDim2.fromOffset(352, height)
+            label.BackgroundTransparency = 1
+            label.Font = Enum.Font.Gotham
+            label.TextSize = size
+            label.TextColor3 = color
+            label.TextXAlignment = Enum.TextXAlignment.Left
+            label.TextWrapped = true
+            label.Text = text
+            label.Parent = frame
+            SolaraLabels[key] = label
+            return label
+        end
+
+        makeLabel("Title", "Title", 10, 26, 20, Color3.fromRGB(255, 255, 255), "NatAov Solara " .. NatAovSolaraBuild:sub(-2))
+        makeLabel("State", "State", 40, 22, 14, Color3.fromRGB(80, 230, 150), "TRẠNG THÁI: ĐANG BẬT")
+        makeLabel("Main", "MainTask", 68, 22, 14, Color3.fromRGB(230, 235, 245), SolaraMainText)
+        makeLabel("Sub", "SubTask", 92, 22, 14, Color3.fromRGB(180, 190, 210), SolaraSubText)
+        makeLabel("Time", "KaitunTime", 116, 22, 14, Color3.fromRGB(230, 235, 245), SolaraTimeText)
+
+        SolaraToggleButton = Instance.new("TextButton")
+        SolaraToggleButton.Name = "Toggle"
+        SolaraToggleButton.Position = UDim2.fromOffset(14, 144)
+        SolaraToggleButton.Size = UDim2.fromOffset(352, 34)
+        SolaraToggleButton.BackgroundColor3 = Color3.fromRGB(185, 48, 48)
+        SolaraToggleButton.BorderSizePixel = 0
+        SolaraToggleButton.Font = Enum.Font.GothamBold
+        SolaraToggleButton.TextSize = 14
+        SolaraToggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+        SolaraToggleButton.Text = "TẮT AUTO KAITUN"
+        SolaraToggleButton.Parent = frame
+
+        local buttonCorner = Instance.new("UICorner")
+        buttonCorner.CornerRadius = UDim.new(0, 8)
+        buttonCorner.Parent = SolaraToggleButton
+
+        makeLabel("Notice", "Notice", 186, 32, 12, Color3.fromRGB(255, 210, 100), SolaraNoticeText)
+    end)
+end
+
+local function SolaraRefresh()
+    if not SolaraPanel or not SolaraPanel.Parent then
+        return
+    end
+    local enabled = getgenv().AutoKaitun == true
+    if SolaraLabels.State then
+        SolaraLabels.State.Text = enabled and "TRẠNG THÁI: ĐANG BẬT" or "TRẠNG THÁI: ĐÃ TẮT"
+        SolaraLabels.State.TextColor3 = enabled and Color3.fromRGB(80, 230, 150) or Color3.fromRGB(245, 100, 100)
+    end
+    if SolaraLabels.Main then
+        SolaraLabels.Main.Text = SolaraMainText
+    end
+    if SolaraLabels.Sub then
+        SolaraLabels.Sub.Text = SolaraSubText
+    end
+    if SolaraLabels.Time then
+        SolaraLabels.Time.Text = SolaraTimeText
+    end
+    if SolaraLabels.Notice then
+        SolaraLabels.Notice.Text = SolaraNoticeText
+    end
+    if SolaraToggleButton then
+        SolaraToggleButton.Text = enabled and "TẮT AUTO KAITUN" or "BẬT AUTO KAITUN"
+        SolaraToggleButton.BackgroundColor3 = enabled and Color3.fromRGB(185, 48, 48) or Color3.fromRGB(35, 145, 75)
+    end
+end
+
+getgenv().NatAov_Solara_Refresh = SolaraRefresh
+
+if SolaraToggleButton then
+    SolaraToggleButton.MouseButton1Click:Connect(function()
+        getgenv().AutoKaitun = not (getgenv().AutoKaitun == true)
+        _G.Stop = not getgenv().AutoKaitun
+        SolaraRefresh()
+    end)
+end
+
+getgenv().NatAov_Notify = function(title, text)
+    local message = tostring(title or "NatAov") .. ": " .. tostring(text or "")
+    if #message > 320 then
+        message = string.sub(message, 1, 317) .. "..."
+    end
+    SolaraNoticeText = message
+    SolaraNoticeToken = SolaraNoticeToken + 1
+    local token = SolaraNoticeToken
+    SolaraRefresh()
+    warn("[NatAov] " .. message)
+    task.delay(7, function()
+        if token == SolaraNoticeToken then
+            SolaraNoticeText = getgenv().AutoKaitun and "Auto Kaitun đang chạy." or "Auto Kaitun đang tắt."
+            SolaraRefresh()
+        end
+    end)
+end
+
+getgenv().NatAov_SetMainTask = function(text)
+    SolaraMainText = tostring(text or "")
+    SolaraRefresh()
+end
+
+getgenv().NatAov_SetSubTask = function(text)
+    SolaraSubText = tostring(text or "")
+    SolaraRefresh()
+end
+
+getgenv().NatAov_SetKaitunTime = function(text)
+    SolaraTimeText = tostring(text or "")
+    SolaraRefresh()
+end
+
+SolaraRefresh()
 ScriptInitTimestamp = os.time()
+warn("[NatAov Solara] Đã nạp giao diện nội bộ; AutoKaitun=true.")
+warn("[NatAov Solara] Build đang chạy: " .. NatAovSolaraBuild)
 
 getgenv().SettingFarm = getgenv().SettingFarm
     or {
         ["Team"] = "Pirates",
-        ["Tween Speed"] = 150,
+        ["Tween Speed"] = 200,
         ["Bypass Teleport"] = {
             ["Enabled"] = false,
             ["Delay Reset"] = 3,
@@ -107,7 +305,36 @@ Config = {
 
 function sigmahub()
     local farmSettings = getgenv().SettingFarm or {}
-    
+    local startupThread = coroutine.running()
+    local startupStarted = os.clock()
+    getgenv().NatAov_StartupDone = false
+    getgenv().NatAov_StartupStage = "Bắt đầu khởi tạo"
+
+    local function StartupStage(text)
+        getgenv().NatAov_StartupStage = text
+        if getgenv().NatAov_SetMainTask then
+            pcall(getgenv().NatAov_SetMainTask, "Đang nạp: " .. text)
+        end
+        warn("[NatAov Solara] " .. text)
+    end
+
+    StartupStage("Bắt đầu khởi tạo")
+    task.spawn(function()
+        while not getgenv().NatAov_StartupDone and os.clock() - startupStarted < 30 do
+            task.wait(5)
+        end
+        if not getgenv().NatAov_StartupDone then
+            pcall(function()
+                warn(
+                    "[NatAov Solara] Startup watchdog: "
+                        .. tostring(getgenv().NatAov_StartupStage)
+                        .. "\n"
+                        .. debug.traceback(startupThread, "[NatAov Solara] Vị trí treo", 1)
+                )
+            end)
+        end
+    end)
+
     pcall(function()
         local lockFpsConfig = farmSettings["Lock Fps"]
         if lockFpsConfig and lockFpsConfig["Enabled"] and typeof(setfpscap) == "function" then
@@ -366,6 +593,58 @@ function sigmahub()
         end
     end
 
+    local SolaraRequireCache = {}
+    local SolaraRequireFailedAt = {}
+    local SolaraRequirePending = {}
+    local function SolaraSafeRequire(module, timeout)
+        if not module then
+            return nil
+        end
+        if SolaraRequireCache[module] then
+            return SolaraRequireCache[module].Value
+        end
+        local failedAt = SolaraRequireFailedAt[module]
+        if failedAt and os.clock() - failedAt < 5 then
+            return nil
+        end
+        if SolaraRequirePending[module] then
+            return nil
+        end
+
+        local result = nil
+        local loadError = nil
+        local done = false
+        SolaraRequirePending[module] = true
+        task.spawn(function()
+            local ok, value = pcall(require, module)
+            if ok then
+                result = value
+            else
+                loadError = value
+            end
+            done = true
+            SolaraRequirePending[module] = nil
+        end)
+
+        local deadline = os.clock() + (tonumber(timeout) or 1.5)
+        while not done and os.clock() < deadline do
+            task.wait(0.05)
+        end
+        if not done then
+            SolaraRequireFailedAt[module] = os.clock()
+            local moduleName = typeof(module) == "Instance" and module:GetFullName() or tostring(module)
+            warn("[NatAov Solara] Require timeout: " .. moduleName)
+            return nil
+        end
+        if loadError then
+            SolaraRequireFailedAt[module] = os.clock()
+            warn("[NatAov Solara] Require lỗi: " .. tostring(loadError))
+            return nil
+        end
+        SolaraRequireCache[module] = { Value = result }
+        return result
+    end
+
     local function safe_getsenv(scr)
         if typeof(getsenv) == "function" then
             local ok, res = pcall(getsenv, scr)
@@ -380,7 +659,7 @@ function sigmahub()
             },
         }
         pcall(function()
-            local mod = require(scr)
+            local mod = SolaraSafeRequire(scr, 1)
             if typeof(mod) == "table" then
                 if mod._G then
                     fallback._G = mod._G
@@ -422,8 +701,12 @@ function sigmahub()
     end
     repeat
         task.wait()
-        game.ReplicatedStorage.Remotes.CommF_:InvokeServer("SetTeam", Config.Team)
     until game.Players.LocalPlayer.Character
+    task.spawn(function()
+        pcall(function()
+            game.ReplicatedStorage.Remotes.CommF_:InvokeServer("SetTeam", Config.Team)
+        end)
+    end)
     alert("Team Select", "Pirates team selected")
     repeat
         wait()
@@ -509,6 +792,7 @@ function sigmahub()
         end
     end
     Lighting = game:GetService("Lighting")
+    StartupStage("Đã nạp PlayerGui và dịch vụ game")
     Services = {}
     setmetatable(Services, {
         __index = function(_, name)
@@ -913,7 +1197,10 @@ function sigmahub()
         ScriptStorage.Backpack = {}
         local LP = game.Players.LocalPlayer
         local ok, Items = pcall(function()
-            return require(game.ReplicatedStorage.ItemReplicationService)._UserCache[LP.UserId]
+            local replicationService = SolaraSafeRequire(game.ReplicatedStorage.ItemReplicationService, 1)
+            return replicationService
+                and replicationService._UserCache
+                and replicationService._UserCache[LP.UserId]
         end)
         if not ok or not Items then
             for _, item in ipairs(Remotes.CommF_:InvokeServer("getInventory") or {}) do
@@ -923,8 +1210,8 @@ function sigmahub()
         end
         local quantityItems = Items:GetItems("Quantity")
         local masteryItems = Items:GetItems("Mastery")
-        local ItemConfig = require(game.ReplicatedStorage.ItemConfig)
-        local CombatUtil = require(game.ReplicatedStorage.Modules.CombatUtil)
+        local ItemConfig = SolaraSafeRequire(game.ReplicatedStorage.ItemConfig, 1)
+        local CombatUtil = SolaraSafeRequire(game.ReplicatedStorage.Modules.CombatUtil, 1)
         local masteryMap = {}
         if masteryItems then
             for _, itemEntry in pairs(masteryItems) do
@@ -1110,6 +1397,7 @@ function sigmahub()
         end
     end
     RegisterLocalPlayerEventsConnection(LocalPlayer)
+    StartupStage("Đã đăng ký sự kiện nhân vật")
     game.Players.LocalPlayer.CharacterAdded:Connect(function(newChar)
         DebugLog("[ Debug ] re-registering events")
         UpdateCharacter(newChar)
@@ -1580,16 +1868,6 @@ function sigmahub()
                 end
             end
         end
-        for _, entity in ipairs(game.ReplicatedStorage:GetChildren()) do
-            if
-                entity
-                and entity:FindFirstChild("Humanoid")
-                and entity:FindFirstChild("HumanoidRootPart")
-                and entity.Humanoid.Health > 0
-            then
-                table.insert(found, entity)
-            end
-        end
         table.sort(found, function(entityA, entityB)
             return CaculateDistance(entityA.HumanoidRootPart.CFrame) < CaculateDistance(entityB.HumanoidRootPart.CFrame)
         end)
@@ -1675,17 +1953,21 @@ function sigmahub()
         BlacklistedQuestIds = { BartiloQuest = 1, CitizenQuest = 1, Trainees = 1, MarineQuest = 1, ImpelQuest = 1 },
     }
     local J = QuestManager 
-    local GuideNPCList = require(game.ReplicatedStorage.GuideModule).Data.NPCList
+    StartupStage("Đang nạp GuideModule")
+    local guideModule = game.ReplicatedStorage:FindFirstChild("GuideModule")
+    local guideData = SolaraSafeRequire(guideModule, 1.5)
+    local GuideNPCList = guideData and guideData.Data and guideData.Data.NPCList or {}
+    StartupStage("Đã xử lý GuideModule; đang đọc dữ liệu người chơi")
     
     local dataLoadTimeout = os.time() + 10
     repeat
         task.wait(0.2)
         pcall(RefreshPlayerData)
     until (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Level) or os.time() > dataLoadTimeout
-    pcall(function()
-        QuestManager.Quests = require(game.ReplicatedStorage:WaitForChild("Quests", 5))
-    end)
-    QuestManager.Quests = QuestManager.Quests or {}
+    StartupStage("Đang nạp module Quests")
+    local questsModule = game.ReplicatedStorage:FindFirstChild("Quests")
+    QuestManager.Quests = SolaraSafeRequire(questsModule, 1.5) or {}
+    StartupStage("Đã xử lý module Quests")
 
     function QuestManager.Set(self, key, value)
         self[key] = value
@@ -2006,7 +2288,15 @@ function sigmahub()
             return true
         end
     end
-    function TweenController.Create(target)
+    function TweenController.Stop()
+        if TweenInstance then
+            pcall(function()
+                TweenInstance:Cancel()
+            end)
+        end
+        TweenController._CurrentTarget = nil
+    end
+    function TweenController.Create(target, skipEntrance)
         if _G.Stop then
             return
         end
@@ -2037,7 +2327,7 @@ function sigmahub()
             return
         end
         local dist = CaculateDistance(targetCFrame)
-        if dist >= 5000 then
+        if not skipEntrance and dist >= 5000 then
             if BypassTP(targetCFrame.Position) then
                 return
             end
@@ -2055,7 +2345,7 @@ function sigmahub()
             noFallForce.Velocity = Vector3.zero
             noFallForce.Parent = head
         end
-        if CaculateDistance(targetCFrame) > 500 then
+        if not skipEntrance and CaculateDistance(targetCFrame) > 500 then
             if SeaIndex ~= 3 then
                 if RequestEntrance(targetCFrame) then
                     return TweenController.Create(targetCFrame)
@@ -2072,8 +2362,10 @@ function sigmahub()
             if CaculateDistance(submarineDock) > 60 then
                 return TweenController.Create(submarineDock) and task.wait(1)
             end
-            local netModule = require(game.ReplicatedStorage.Modules.Net)
-            netModule:RemoteFunction("SubmarineWorkerSpeak"):InvokeServer("TravelToSubmergedIsland")
+            local netModule = SolaraSafeRequire(game.ReplicatedStorage.Modules.Net, 1)
+            if netModule then
+                netModule:RemoteFunction("SubmarineWorkerSpeak"):InvokeServer("TravelToSubmergedIsland")
+            end
             AwaitUntilPlayerLoaded(game.Players.LocalPlayer)
             task.wait(1)
         end
@@ -2107,86 +2399,386 @@ function sigmahub()
     local AttackModule = {}
     local playersService = game:GetService("Players")
     local AttackObject = {}
-    function GetAllBladeHits()
-        local bladehits = {}
-        local char = game.Players.LocalPlayer.Character
-        local myHrp = char and char:FindFirstChild("HumanoidRootPart")
-        if not myHrp then
-            return bladehits
-        end
-        local enemiesFolder = workspace:FindFirstChild("Enemies")
-        if enemiesFolder then
-            for _, enemy in ipairs(enemiesFolder:GetChildren()) do
-                local inRange = enemy:FindFirstChild("Humanoid")
-                    and enemy:FindFirstChild("HumanoidRootPart")
-                    and enemy.Humanoid.Health > 0
-                    and (enemy.HumanoidRootPart.Position - myHrp.Position).Magnitude <= 75
-                if inRange then
-                    table.insert(bladehits, enemy)
-                end
+    StartupStage("Đang nạp remote combat")
+    local modulesFolder = Services.ReplicatedStorage:FindFirstChild("Modules")
+        or Services.ReplicatedStorage:WaitForChild("Modules", 3)
+    local netFolder = modulesFolder
+        and (modulesFolder:FindFirstChild("Net") or modulesFolder:WaitForChild("Net", 3))
+    local attackRemote = netFolder
+        and (netFolder:FindFirstChild("RE/RegisterAttack") or netFolder:WaitForChild("RE/RegisterAttack", 3))
+    local hitRemote = netFolder
+        and (netFolder:FindFirstChild("RE/RegisterHit") or netFolder:WaitForChild("RE/RegisterHit", 3))
+    if not attackRemote or not hitRemote then
+        local netModule = Services.ReplicatedStorage:FindFirstChild("Modules")
+            and Services.ReplicatedStorage.Modules:FindFirstChild("Net")
+        local requiredNet = SolaraSafeRequire(netModule, 1.5)
+        if requiredNet then
+            if not attackRemote then
+                pcall(function()
+                    attackRemote = requiredNet:RemoteEvent("RegisterAttack", true)
+                end)
+            end
+            if not hitRemote then
+                pcall(function()
+                    hitRemote = requiredNet:RemoteEvent("RegisterHit", true)
+                end)
             end
         end
-        return bladehits
     end
-    function Getplayerhit()
-        local bladehits = {}
-        local char = game.Players.LocalPlayer.Character
-        local myHrp = char and char:FindFirstChild("HumanoidRootPart")
-        if not myHrp then
-            return bladehits
-        end
-        local charsFolder = workspace:FindFirstChild("Characters")
-        if charsFolder then
-            for _, enemy in ipairs(charsFolder:GetChildren()) do
-                local inRange = enemy.Name ~= game.Players.LocalPlayer.Name
-                    and enemy:FindFirstChild("Humanoid")
-                    and enemy:FindFirstChild("HumanoidRootPart")
-                    and enemy.Humanoid.Health > 0
-                    and (enemy.HumanoidRootPart.Position - myHrp.Position).Magnitude <= 75
-                if inRange then
-                    table.insert(bladehits, enemy)
-                end
+    StartupStage("Đã xử lý remote combat")
+    local lastMissingRemoteWarn = 0
+    local lastAttackWarn = 0
+    local CombatSessionId = nil
+    local CapturedCombatSessionId = nil
+    local CombatSessionTick = 0
+    local AttackHitsSent = 0
+    local AttackDamageEvents = 0
+    local observedHealth = setmetatable({}, { __mode = "k" })
+    local pendingHitTarget = nil
+    local pendingHitTick = 0
+    local sessionLogPrinted = false
+    local damageLogPrinted = false
+    local VirtualUser = game:GetService("VirtualUser")
+
+    getgenv().NatAov_AttackStats = {
+        HitsSent = 0,
+        DamageEvents = 0,
+        SessionSource = "missing",
+        HitMode = "none",
+        SessionArgIndex = nil,
+        Target = nil,
+        TargetDistance = nil,
+        RemoteCallsSeen = 0,
+        SessionArgsSeen = 0,
+        NamecallHook = false,
+        FireServerHook = false,
+        HookFunctionApi = "missing",
+        UpvalueApi = "missing",
+        SendHitsToServer = "unknown",
+        ModuleCalls = 0,
+        AttackCalls = 0,
+        InvalidTargets = 0,
+        RangeRejects = 0,
+        RemoteMissing = 0,
+        LastDamageTarget = nil,
+        LastDamageAmount = nil,
+    }
+
+    task.spawn(function()
+        while task.wait(30) do
+            if _G.Stop then
+                return
+            end
+            local Stats = getgenv().NatAov_AttackStats
+            if (Stats.ModuleCalls > 0 or Stats.HitsSent > 0) and Stats.DamageEvents == 0 then
+                warn(
+                    "[NatAov Attack] target="
+                        .. tostring(Stats.Target)
+                        .. " distance="
+                        .. tostring(Stats.TargetDistance)
+                        .. "m module="
+                        .. tostring(Stats.ModuleCalls)
+                        .. " attack="
+                        .. tostring(Stats.AttackCalls)
+                        .. " invalid="
+                        .. tostring(Stats.InvalidTargets)
+                        .. " rangeReject="
+                        .. tostring(Stats.RangeRejects)
+                        .. " remoteMissing="
+                        .. tostring(Stats.RemoteMissing)
+                        .. " hits="
+                        .. tostring(Stats.HitsSent)
+                        .. " damage="
+                        .. tostring(Stats.DamageEvents)
+                        .. " hook="
+                        .. tostring(Stats.NamecallHook)
+                        .. " fireHook="
+                        .. tostring(Stats.FireServerHook)
+                        .. " hookApi="
+                        .. tostring(Stats.HookFunctionApi)
+                        .. " calls="
+                        .. tostring(Stats.RemoteCallsSeen)
+                        .. " args="
+                        .. tostring(Stats.SessionArgsSeen)
+                        .. " source="
+                        .. tostring(Stats.SessionSource)
+                        .. " mode="
+                        .. tostring(Stats.HitMode)
+                        .. " sendHits="
+                        .. tostring(Stats.SendHitsToServer)
+                        .. " upvalueApi="
+                        .. tostring(Stats.UpvalueApi)
+                )
             end
         end
-        return bladehits
+    end)
+
+    local function SetCombatSessionId(Value, Source)
+        if type(Value) ~= "string" or #Value < 6 then
+            return false
+        end
+        CombatSessionId = Value
+        CombatSessionTick = os.clock()
+        getgenv().NatAov_AttackStats.SessionSource = Source
+        return true
     end
-    local netModule = Services.ReplicatedStorage.Modules.Net
-    local attackRemote = require(netModule):RemoteEvent("RegisterAttack", true)
-    local hitRemote = require(netModule):RemoteEvent("RegisterHit", true)
-    function AttackObject:Attack()
-        local targets = {}
-        for _, hitEntry in ipairs(GetAllBladeHits()) do
-            table.insert(targets, hitEntry)
-        end
-        for _, hitEntry in ipairs(Getplayerhit()) do
-            table.insert(targets, hitEntry)
-        end
-        if #targets == 0 then
+
+    local function CaptureCombatSessionId(Value)
+        if type(Value) ~= "string" or #Value < 6 then
             return
         end
-        local payload = { [1] = nil, [2] = {}, [4] = "078da5141" }
-        for _, hitEntry in ipairs(targets) do
-            attackRemote:FireServer(0)
-            if not payload[1] then
-                payload[1] = hitEntry:FindFirstChild("Head") or hitEntry:FindFirstChild("HumanoidRootPart")
-            end
-            table.insert(payload[2], { [1] = hitEntry, [2] = hitEntry:FindFirstChild("HumanoidRootPart") })
-            table.insert(payload[2], hitEntry)
-        end
-        hitRemote:FireServer(payload[1], payload[2], nil, payload[4])
+        CapturedCombatSessionId = Value
+        SetCombatSessionId(Value, "game")
     end
+
+    local function CaptureSessionArguments(Arguments)
+        local Stats = getgenv().NatAov_AttackStats
+        Stats.RemoteCallsSeen = Stats.RemoteCallsSeen + 1
+        for Index = 1, math.min(Arguments.n, 6) do
+            local Value = Arguments[Index]
+            if type(Value) == "string" and #Value >= 6 and #Value <= 32 then
+                Stats.SessionArgsSeen = Stats.SessionArgsSeen + 1
+                Stats.SessionArgIndex = Index
+                CaptureCombatSessionId(Value)
+                break
+            end
+        end
+    end
+
+    local function GetCombatSessionId()
+        if CombatSessionId and os.clock() - CombatSessionTick < 2 then
+            return CombatSessionId
+        end
+        if type(getrenv) == "function" then
+            local Ok, Value = pcall(function()
+                local GlobalEnv = getrenv()
+                local Shared = GlobalEnv and GlobalEnv._G
+                local SendHitsToServer = Shared and Shared.SendHitsToServer
+                getgenv().NatAov_AttackStats.SendHitsToServer = type(SendHitsToServer)
+                if type(SendHitsToServer) ~= "function" then
+                    return nil
+                end
+                local CombatThread = nil
+                if type(getupvalues) == "function" then
+                    getgenv().NatAov_AttackStats.UpvalueApi = "global"
+                    local Upvalues = getupvalues(SendHitsToServer)
+                    CombatThread = Upvalues and Upvalues[1]
+                elseif type(debug) == "table" and type(debug.getupvalues) == "function" then
+                    getgenv().NatAov_AttackStats.UpvalueApi = "debug.getupvalues"
+                    local Upvalues = debug.getupvalues(SendHitsToServer)
+                    CombatThread = Upvalues and Upvalues[1]
+                elseif type(debug) == "table" and type(debug.getupvalue) == "function" then
+                    getgenv().NatAov_AttackStats.UpvalueApi = "debug.getupvalue"
+                    CombatThread = debug.getupvalue(SendHitsToServer, 1)
+                end
+                if not CombatThread then
+                    return nil
+                end
+                return tostring(LocalPlayer.UserId):sub(2, 4) .. tostring(CombatThread):sub(11, 15)
+            end)
+            if Ok and SetCombatSessionId(Value, "upvalues") then
+                return CombatSessionId
+            end
+        end
+        if CapturedCombatSessionId then
+            SetCombatSessionId(CapturedCombatSessionId, "game")
+            return CombatSessionId
+        end
+        return nil
+    end
+
+    if
+        type(getrawmetatable) == "function"
+        and type(setreadonly) == "function"
+        and type(rawget) == "function"
+        and type(rawset) == "function"
+        and type(getnamecallmethod) == "function"
+    then
+        pcall(function()
+            local Metatable = getrawmetatable(game)
+            local OriginalNamecall = Metatable and rawget(Metatable, "__namecall")
+            if type(OriginalNamecall) ~= "function" then
+                return
+            end
+            local WasReadonly = false
+            if type(isreadonly) == "function" then
+                WasReadonly = isreadonly(Metatable)
+            end
+            setreadonly(Metatable, false)
+            rawset(Metatable, "__namecall", function(Self, ...)
+                if Self == hitRemote and getnamecallmethod() == "FireServer" then
+                    CaptureSessionArguments(table.pack(...))
+                end
+                return OriginalNamecall(Self, ...)
+            end)
+            if WasReadonly then
+                setreadonly(Metatable, true)
+            end
+            getgenv().NatAov_AttackStats.NamecallHook = true
+        end)
+    end
+
+    if type(hookfunction) == "function" and hitRemote and type(hitRemote.FireServer) == "function" then
+        getgenv().NatAov_AttackStats.HookFunctionApi = "available"
+        pcall(function()
+            local OriginalFireServer
+            OriginalFireServer = hookfunction(hitRemote.FireServer, function(Self, ...)
+                CaptureSessionArguments(table.pack(...))
+                return OriginalFireServer(Self, ...)
+            end)
+            getgenv().NatAov_AttackStats.FireServerHook = type(OriginalFireServer) == "function"
+        end)
+    end
+
+    local function ObserveTargetHealth(Targets)
+        local Now = os.clock()
+        for _, Target in ipairs(Targets) do
+            local Humanoid = Target:FindFirstChild("Humanoid")
+            if Humanoid then
+                local PreviousHealth = observedHealth[Target]
+                if
+                    PreviousHealth
+                    and Humanoid.Health < PreviousHealth
+                    and Target == pendingHitTarget
+                    and Now - pendingHitTick <= 2
+                then
+                    local Damage = PreviousHealth - Humanoid.Health
+                    AttackDamageEvents = AttackDamageEvents + 1
+                    local Stats = getgenv().NatAov_AttackStats
+                    Stats.DamageEvents = AttackDamageEvents
+                    Stats.LastDamageTarget = Target.Name
+                    Stats.LastDamageAmount = Damage
+                    pendingHitTarget = nil
+                    if not damageLogPrinted then
+                        damageLogPrinted = true
+                        warn(
+                            "[NatAov Solara] Đã ghi nhận quái mất máu: "
+                                .. Target.Name
+                                .. " "
+                                .. tostring(PreviousHealth)
+                                .. " -> "
+                                .. tostring(Humanoid.Health)
+                        )
+                    end
+                end
+                if Humanoid.Health > 0 then
+                    observedHealth[Target] = Humanoid.Health
+                else
+                    observedHealth[Target] = nil
+                end
+            else
+                observedHealth[Target] = nil
+            end
+        end
+    end
+
+    local CombatAttackRange = 20
+    function AttackObject:Attack(PreferredTarget)
+        local Stats = getgenv().NatAov_AttackStats
+        Stats.AttackCalls = Stats.AttackCalls + 1
+        if not attackRemote or not hitRemote then
+            Stats.RemoteMissing = Stats.RemoteMissing + 1
+            if os.clock() - lastMissingRemoteWarn > 10 then
+                lastMissingRemoteWarn = os.clock()
+                warn("[NatAov Solara] Thiếu RE/RegisterAttack hoặc RE/RegisterHit; tạm dừng attack.")
+            end
+            return false
+        end
+        local EnemiesFolder = Services.Workspace:FindFirstChild("Enemies")
+        if not PreferredTarget or not EnemiesFolder or not PreferredTarget:IsDescendantOf(EnemiesFolder) then
+            Stats.InvalidTargets = Stats.InvalidTargets + 1
+            return false
+        end
+        local Humanoid = PreferredTarget:FindFirstChild("Humanoid")
+        local TargetRoot = PreferredTarget:FindFirstChild("HumanoidRootPart")
+        local MyRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+        if not Humanoid or not TargetRoot or not MyRoot or Humanoid.Health <= 0 then
+            Stats.InvalidTargets = Stats.InvalidTargets + 1
+            return false
+        end
+        local TargetDistance = (TargetRoot.Position - MyRoot.Position).Magnitude
+        Stats.Target = PreferredTarget.Name
+        Stats.TargetDistance = math.floor(TargetDistance)
+        if TargetDistance > CombatAttackRange then
+            Stats.RangeRejects = Stats.RangeRejects + 1
+            return false
+        end
+        local targets = { PreferredTarget }
+        if pendingHitTarget and pendingHitTarget ~= PreferredTarget then
+            table.insert(targets, pendingHitTarget)
+        end
+        ObserveTargetHealth(targets)
+        local Target = PreferredTarget
+        local TargetPart = Target:FindFirstChild("RightLowerLeg")
+            or Target:FindFirstChild("LeftLowerLeg")
+            or Target:FindFirstChild("HumanoidRootPart")
+            or Target:FindFirstChild("Head")
+        if not Humanoid or not TargetPart or Humanoid.Health <= 0 then
+            return false
+        end
+        pendingHitTarget = Target
+        pendingHitTick = os.clock()
+        pcall(function()
+            VirtualUser:CaptureController()
+            VirtualUser:ClickButton1(Vector2.new(0, 0))
+        end)
+        task.wait()
+        local SessionId = GetCombatSessionId()
+        if not SessionId and os.clock() - lastAttackWarn > 10 then
+            lastAttackWarn = os.clock()
+            warn("[NatAov Solara] Chưa bắt được Combat Session ID; đang dùng payload hit cũ 2 tham số.")
+        end
+        local OkAttack, ErrAttack = pcall(function()
+            attackRemote:FireServer(0.5)
+        end)
+        if not OkAttack then
+            if os.clock() - lastAttackWarn > 10 then
+                lastAttackWarn = os.clock()
+                warn("[NatAov Solara] RegisterAttack lỗi: " .. tostring(ErrAttack))
+            end
+            return false
+        end
+        task.wait()
+        local OkHit, ErrHit = pcall(function()
+            if SessionId then
+                hitRemote:FireServer(TargetPart, {}, nil, SessionId)
+            else
+                hitRemote:FireServer(TargetPart, {})
+            end
+        end)
+        if not OkHit then
+            if os.clock() - lastAttackWarn > 10 then
+                lastAttackWarn = os.clock()
+                warn("[NatAov Solara] RegisterHit lỗi: " .. tostring(ErrHit))
+            end
+            return false
+        end
+        AttackHitsSent = AttackHitsSent + 1
+        getgenv().NatAov_AttackStats.HitsSent = AttackHitsSent
+        getgenv().NatAov_AttackStats.HitMode = SessionId and "session" or "legacy"
+        if SessionId and not sessionLogPrinted then
+            sessionLogPrinted = true
+            warn("[NatAov Solara] Đã gửi RegisterHit với Combat Session ID thật và payload 4 tham số.")
+        end
+        return true
+    end
+
     local lastFastAttackTick = 0
+    local lastFastAttackTarget = nil
     task.spawn(function()
-        while task.wait(0.01) do
+        while task.wait(0.06) do
             if not _G.Stop and (tick() - lastFastAttackTick < 0.45) then
                 pcall(function()
-                    AttackObject:Attack()
+                    AttackObject:Attack(lastFastAttackTarget)
                 end)
             end
         end
     end)
     function AttackModule.Attack(target)
         lastFastAttackTick = tick()
+        lastFastAttackTarget = target
+        local Stats = getgenv().NatAov_AttackStats
+        Stats.ModuleCalls = Stats.ModuleCalls + 1
     end
     CombatController = {
         GRAB = true,
@@ -2261,18 +2853,12 @@ function sigmahub()
             local best = candidates[1]
             return best
         end
-        for _, npcName in names do
-            local npc = game.ReplicatedStorage:FindFirstChild(npcName)
-            if npc then
-                return npc
-            end
-        end
     end
-    function CombatController.Attack(names, useNearest, maxDistance, onGiveUp)
+    function CombatController.Attack(names, useNearest, maxDistance, onGiveUp, skipEntrance)
         if
             ScriptStorage.Tools["Sweet Chalice"] and safe_getsenv(game.ReplicatedStorage.GuideModule)["_G"]["InCombat"]
         then
-            TweenController.Create(Vector3.new(0, 0, 0))
+            TweenController.Create(Vector3.new(0, 0, 0), skipEntrance)
             return
         end
         safe_sethiddenproperty(game.Players.LocalPlayer, "SimulationRadius", math.huge)
@@ -2300,6 +2886,7 @@ function sigmahub()
             end
             if MonResult then
                 LastFound = os.time()
+                SetTask("SubTask", "Traveling | " .. mobNameStr)
                 local attackTicks = 0
                 local attackTicks2, lastTickTime = 0, os.time()
                 while task.wait() do
@@ -2310,7 +2897,7 @@ function sigmahub()
                         ScriptStorage.Tools["Sweet Chalice"]
                         and safe_getsenv(game.ReplicatedStorage.GuideModule)["_G"]["InCombat"]
                     then
-                        TweenController.Create(Vector3.new(0, 0, 0))
+                        TweenController.Create(Vector3.new(0, 0, 0), skipEntrance)
                         return
                     end
 
@@ -2331,14 +2918,41 @@ function sigmahub()
 
                     local monHumanoid = MonResult:FindFirstChild("Humanoid")
                     local monRoot = MonResult:FindFirstChild("HumanoidRootPart")
-                    if not monHumanoid or monHumanoid.Health <= 0 then
+                    if not monHumanoid or not monRoot or monHumanoid.Health <= 0 then
                         if MonResult.Name == "Don Swan" then
                             Storage:Set("SwanDefeated", true)
                         end
                         break
                     end
-                    TweenController.Create(CaculateCircreDirection(monRoot.CFrame) + Vector3.new(0, 35, 0))
-                    if CaculateDistance(monRoot.Position + Vector3.new(0, 35, 0)) < 150 then
+                    local targetDistance = CaculateDistance(monRoot.Position)
+                    if targetDistance < CombatAttackRange then
+                        SetTask("SubTask", "Attacking | " .. mobNameStr)
+                    else
+                        SetTask(
+                            "SubTask",
+                            "Traveling | " .. mobNameStr .. " | " .. math.floor(targetDistance) .. "m"
+                        )
+                    end
+                    if targetDistance < 45 then
+                        TweenController.Stop()
+                        local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+                        if myRoot then
+                            pcall(function()
+                                myRoot.CFrame = CFrame.lookAt(
+                                    monRoot.Position + Vector3.new(0, 4, 7),
+                                    monRoot.Position
+                                )
+                                myRoot.AssemblyLinearVelocity = Vector3.zero
+                                myRoot.Velocity = Vector3.zero
+                            end)
+                        end
+                    else
+                        TweenController.Create(
+                            CaculateCircreDirection(monRoot.CFrame) + Vector3.new(0, 35, 0),
+                            skipEntrance
+                        )
+                    end
+                    if targetDistance < CombatAttackRange then
                         if onGiveUp then
                             onGiveUp()
                         end
@@ -2389,7 +3003,7 @@ function sigmahub()
                             and math.floor(MonResult.Humanoid.Health / MonResult.Humanoid.MaxHealth * 100) < 30
                             and not FunctionsHandler.RaidController.Methods.GetCurrentRaidIsland:Call()
                         if shouldUseFruit then
-                            TweenController.Create(monRoot.CFrame + Vector3.new(0, 25, 0))
+                            TweenController.Create(monRoot.CFrame + Vector3.new(0, 25, 0), skipEntrance)
                             FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call("Blox Fruit")
                             LockAimPositionTo(MonResult.HumanoidRootPart.CFrame.p)
                             local keyList = { "Z", "X", "C", "V" }
@@ -2442,11 +3056,14 @@ function sigmahub()
                 local regionList = ScriptStorage.MobRegions[mobName]
                 if not regionList then
                     local foundNpc = Services.Workspace.Enemies:FindFirstChild(mobName)
-                        or game.ReplicatedStorage:FindFirstChild(mobName)
                     regionList = foundNpc and { foundNpc:GetPrimaryPartCFrame().p }
                 end
                 if not regionList and KnownMobPositions[mobName] then
                     regionList = { KnownMobPositions[mobName] }
+                end
+                if not regionList then
+                    local foundNpc = game.ReplicatedStorage:FindFirstChild(mobName)
+                    regionList = foundNpc and { foundNpc:GetPrimaryPartCFrame().p }
                 end
                 if not regionList then
                     Report(
@@ -2462,7 +3079,8 @@ function sigmahub()
                     CombatController.CurrentIndex = 1
                 end
                 chosenPos = regionList[CombatController.CurrentIndex]
-                TweenController.Create(chosenPos + Vector3.new(0, 35, 35))
+                SetTask("SubTask", "Traveling | " .. mobNameStr)
+                TweenController.Create(chosenPos + Vector3.new(0, 35, 35), skipEntrance)
                 if CaculateDistance(chosenPos + Vector3.new(0, 35, 35)) < 15 then
                     CombatController.CurrentIndex = CombatController.CurrentIndex + 1
                 end
@@ -2575,6 +3193,7 @@ function sigmahub()
     FunctionsHandler.DragonStorm:Register()
     FunctionsHandler.InsictV2:Register()
     FunctionsHandler.RainbowSaviour:Register()
+    StartupStage("Đã đăng ký nhóm nhiệm vụ cơ bản")
 
     
 
@@ -3061,6 +3680,7 @@ function sigmahub()
     FunctionsHandler.CollectDrops:Register()
     FunctionsHandler.CollectBerries:Register()
     FunctionsHandler.UtillyItemsActivitation:Register()
+    StartupStage("Đã đăng ký toàn bộ nhiệm vụ")
     FunctionsHandler.ExpRedeem:RegisterMethod("Refresh", function()
         return ScriptStorage.PlayerData.Level < MaxLevel
             and safe_getsenv(game.ReplicatedStorage.GuideModule)._G.ServerData.ExpBoost == 0
@@ -3365,18 +3985,12 @@ function sigmahub()
         end
         if farmMode == 1 then
             SetTask("MainTask", "Level Farming | Skip Mode | Sky Bandit")
-            local skyBanditPos = Vector3.new(-4835, 718, -2618)
-            if CalculateDistance(skyBanditPos) > 150 then
-                TweenController.Create(CFrame.new(skyBanditPos + Vector3.new(0, 35, 0)))
-            end
-            CombatController.Attack("Sky Bandit")
+            local directTravel = SeaIndex == 1 and playerLevel < 50
+            CombatController.Attack("Sky Bandit", nil, nil, nil, directTravel)
         elseif farmMode == 2 then
             SetTask("MainTask", "Level Farming | Skip Mode | God's Guard")
-            local godsGuardPos = Vector3.new(-4720, 845, -1950)
-            if CalculateDistance(godsGuardPos) > 150 then
-                TweenController.Create(CFrame.new(godsGuardPos + Vector3.new(0, 35, 0)))
-            end
-            CombatController.Attack("God's Guard")
+            local directTravel = SeaIndex == 1 and playerLevel < 70
+            CombatController.Attack("God's Guard", nil, nil, nil, directTravel)
         elseif farmMode == 4 then
             local _, questNpcPos, questId, questStep, targetName = QuestManager:GetCurrentQuest()
             local claimedQuestMob = GetCurrentClaimQuest()
@@ -3966,7 +4580,8 @@ function sigmahub()
         end
     end)
     FunctionsHandler.RaidController:RegisterMethod("RefreshRaidType", function()
-        for _, raidName in require(game.ReplicatedStorage.Raids).raids do
+        local raidsData = SolaraSafeRequire(game.ReplicatedStorage.Raids, 1)
+        for _, raidName in ipairs((raidsData and raidsData.raids) or {}) do
             if string.find(ScriptStorage.PlayerData.DevilFruit, raidName) then
                 FunctionsHandler.RaidController:Set("CurrentChip", raidName)
                 return
@@ -5354,7 +5969,7 @@ function sigmahub()
     local originalNotificationNew
     if typeof(hookfunction) == "function" then
         pcall(function()
-            local notifMod = require(game.ReplicatedStorage:WaitForChild("Notification", 5))
+            local notifMod = SolaraSafeRequire(game.ReplicatedStorage:WaitForChild("Notification", 5), 1)
             if notifMod and notifMod.new then
                 originalNotificationNew = hookfunction(notifMod.new, function(title, text)
                     local notificationText = tostring(title or "") .. " " .. tostring(text or "")
@@ -5578,6 +6193,7 @@ function sigmahub()
             Storage.Data = Decode(readfile(storageFilePath) or "{}")
         end
     end)
+    StartupStage("Đã nạp dữ liệu lưu trữ")
     spawn(function()
         while task.wait(Storage.WRITE_DELAY) do
             Storage:Save()
@@ -5588,6 +6204,17 @@ function sigmahub()
     SetTask("SubTask", "Initializing Tasks...")
     function RefreshTasksData()
         if _G.Stop then
+            return
+        end
+        if SeaIndex == 1 and (ScriptStorage.PlayerData.Level or 0) < 50 then
+            local levelFarm = FunctionsHandler.LevelFarm
+            if levelFarm and levelFarm.Initalized then
+                local farmMode = levelFarm.Methods.Refresh:Call()
+                if farmMode then
+                    CurrentTask = "LevelFarm"
+                    levelFarm.Methods.Start:Call(farmMode)
+                end
+            end
             return
         end
         TaskWarned = TaskWarned or {}
@@ -5618,16 +6245,22 @@ function sigmahub()
         end
     end
     SetText("MainTextLabel", "Refreshing Player Items..")
-    AddPoint()
-    QuestManager:RefreshQuest()
-    RefreshInventory()
+    task.spawn(function()
+        pcall(AddPoint)
+    end)
+    pcall(function()
+        QuestManager:RefreshQuest()
+    end)
     Remotes.CommE.OnClientEvent:Connect(function(...)
         local eventPayload = { ... }
         if eventPayload[1] and string.find(tostring(eventPayload[1]), "Item") then
             RefreshInventory()
         end
     end)
-    RefreshRace()
+    task.spawn(function()
+        pcall(RefreshInventory)
+        pcall(RefreshRace)
+    end)
     playersService.LocalPlayer.Idled:Connect(function()
         Services.VirtualUser:CaptureController()
         Services.VirtualUser:ClickButton2(Vector2.new())
@@ -5702,8 +6335,12 @@ function sigmahub()
             end
         end
     end)
-    AddPoint()
-    Remotes.CommF_:InvokeServer("Cousin", "DLCBoxData")
+    task.spawn(function()
+        pcall(AddPoint)
+        pcall(function()
+            Remotes.CommF_:InvokeServer("Cousin", "DLCBoxData")
+        end)
+    end)
     task.spawn(function()
         task.wait(Config.Configuration.AutoHopDelay)
         if Config.Configuration.AutoHop then
@@ -5738,6 +6375,8 @@ function sigmahub()
             end
         end
     end)
+    getgenv().NatAov_StartupDone = true
+    StartupStage("Khởi tạo xong; bắt đầu farm")
     while task.wait() do
         if not getgenv().AutoKaitun then
             break
@@ -5747,9 +6386,17 @@ function sigmahub()
         end
         if not AnimationDelay or os.time() - AnimationDelay > 60 then
             AnimationDelay = os.time()
-            LocalPlayer.Character:WaitForChild("Humanoid"):LoadAnimation(FarmAnimation):Play()
+            pcall(function()
+                local character = LocalPlayer.Character
+                local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+                if humanoid then
+                    humanoid:LoadAnimation(FarmAnimation):Play()
+                end
+            end)
         end
-        FunctionsHandler.MeleesController.Methods.Start:Call()
+        if not (SeaIndex == 1 and (ScriptStorage.PlayerData.Level or 0) < 50) then
+            FunctionsHandler.MeleesController.Methods.Start:Call()
+        end
         local taskSuccess, taskError = xpcall(RefreshTasksData, debug.traceback)
         if not taskSuccess then
             Report("Lỗi trong quá trình thực thi tác vụ: " .. tostring(taskError), "LỖI TÁC VỤ")
@@ -5960,7 +6607,8 @@ end
 
 
 
-getgenv().AutoKaitun = (getgenv().AutoKaitun == nil) and true or getgenv().AutoKaitun
+getgenv().AutoKaitun = true
+_G.Stop = false
 
 
 
@@ -6026,6 +6674,9 @@ task.spawn(function()
             task.wait()
         until getgenv().AutoKaitun
         _G.Stop = false
+        if getgenv().NatAov_SetMainTask then
+            pcall(getgenv().NatAov_SetMainTask, "Đang khởi động farm...")
+        end
         local ok, err = pcall(sigmahub)
         KaitunRestorePlayerState()
         if ok then
@@ -6055,3 +6706,7 @@ task.spawn(function()
         end
     end
 end)
+
+getgenv().NatAov_Solara_Build = NatAovSolaraBuild
+getgenv().NatAov_Solara_Running = true
+warn("[NatAov Solara] Đã nạp xong; vòng farm đang chờ khởi động.")
