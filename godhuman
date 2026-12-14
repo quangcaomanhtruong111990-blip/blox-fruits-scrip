@@ -335,7 +335,7 @@ ScriptInitTimestamp = os.time()
 getgenv().SettingFarm = getgenv().SettingFarm
     or {
         ["Team"] = "Pirates",
-        ["Tween Speed"] = 130,
+        ["Tween Speed"] = 110,
         ["Bypass Teleport"] = {
             ["Enabled"] = false,
             ["Delay Reset"] = 4,
@@ -350,7 +350,7 @@ getgenv().SettingFarm = getgenv().SettingFarm
         ["FPS Boost"] = true,
         ["Lock Fps"] = {
             ["Enabled"] = true,
-            ["FPS"] = 80,
+            ["FPS"] = 15,
         },
         ["Get Items"] = {
             ["GodHuman"] = true,
@@ -372,10 +372,10 @@ getgenv().SettingFarm = getgenv().SettingFarm
         ["Setting Hop"] = {
             ["Hop When Idle"] = false,
             ["Hop If Have Player Near"] = false,
-            ["Hop Find Boss"] = false,
+            ["Hop Find Boss"] = true,
             ["Hop When High Ping"] = false,
             ["Hop If Admin Join Server"] = true,
-            ["Auto Hop After X Time"] = { ["Enable"] = true, ["Delay"] = 45 * 60 },
+            ["Auto Hop After X Time"] = { ["Enable"] = false, ["Delay"] = 45 * 60 },
         },
         ["Shop"] = {
             ["Enhancement"] = true,
@@ -400,35 +400,40 @@ getgenv().SettingFarm = getgenv().SettingFarm
     }
 
 -- Cầu nối ánh xạ tương thích ngược từ SettingFarm vào Config
+if type(getgenv().SettingFarm) ~= "table" then
+    getgenv().SettingFarm = {}
+end
 local activeSetting = getgenv().SettingFarm
+if type(activeSetting["Setting Hop"]) ~= "table" then
+    activeSetting["Setting Hop"] = {}
+end
+activeSetting["Setting Hop"]["Hop Find Boss"] = true
+if type(activeSetting["Setting Hop"]["Auto Hop After X Time"]) ~= "table" then
+    activeSetting["Setting Hop"]["Auto Hop After X Time"] = { ["Enable"] = false, ["Delay"] = 45 * 60 }
+end
+activeSetting["Setting Hop"]["Auto Hop After X Time"]["Enable"] = false
+local getItemsSetting = type(activeSetting["Get Items"]) == "table" and activeSetting["Get Items"] or {}
 Config = {
     Team = activeSetting["Team"] or "Pirates",
     Configuration = {
-        HopWhenIdle = activeSetting["Setting Hop"] and activeSetting["Setting Hop"]["Hop When Idle"],
-        HopWhenNearbyPlayer = activeSetting["Setting Hop"] and activeSetting["Setting Hop"]["Hop If Have Player Near"],
-        AutoHop = activeSetting["Setting Hop"]
-            and activeSetting["Setting Hop"]["Auto Hop After X Time"]
-            and activeSetting["Setting Hop"]["Auto Hop After X Time"]["Enable"],
-        AutoHopDelay = (
-            activeSetting["Setting Hop"]
-            and activeSetting["Setting Hop"]["Auto Hop After X Time"]
-            and activeSetting["Setting Hop"]["Auto Hop After X Time"]["Delay"]
-        ) or (60 * 60),
+        HopWhenIdle = activeSetting["Setting Hop"]["Hop When Idle"],
+        HopWhenNearbyPlayer = activeSetting["Setting Hop"]["Hop If Have Player Near"],
+        AutoHop = false,
+        AutoHopDelay = activeSetting["Setting Hop"]["Auto Hop After X Time"]["Delay"] or (60 * 60),
         FpsBoost = activeSetting["FPS Boost"],
         blackscreen = activeSetting["Black Screen"],
         whitescreen = activeSetting["White Screen"],
     },
     Items = {
         AutoFullyMelees = true,
-        Godhuman = activeSetting["Get Items"] and activeSetting["Get Items"]["GodHuman"],
-        Saber = activeSetting["Get Items"] and activeSetting["Get Items"]["Saber"],
-        CursedDualKatana = activeSetting["Get Items"] and activeSetting["Get Items"]["Cursed Dual Katana"],
-        SoulGuitar = activeSetting["Get Items"] and activeSetting["Get Items"]["Skull Guitar"],
-        RaceV2 = activeSetting["Get Items"] and activeSetting["Get Items"]["Update Race"],
+        Godhuman = getItemsSetting["GodHuman"],
+        Saber = getItemsSetting["Saber"],
+        CursedDualKatana = getItemsSetting["Cursed Dual Katana"],
+        SoulGuitar = getItemsSetting["Skull Guitar"],
+        RaceV2 = getItemsSetting["Update Race"],
     },
     Settings = {
-        StayInSea2UntilHaveDarkFragments = activeSetting["Get Items"]
-            and activeSetting["Get Items"]["Farm Dark Fragment At Sea2"],
+        StayInSea2UntilHaveDarkFragments = getItemsSetting["Farm Dark Fragment At Sea2"],
     },
 }
 
@@ -443,19 +448,28 @@ function sigmahub()
     end
     getgenv().__KaitunHopInProgress = false
     local farmSettings = getgenv().SettingFarm or {}
-    -- Khóa FPS nếu bật Lock Fps
-    pcall(function()
-        local lockFpsConfig = farmSettings["Lock Fps"]
-        if lockFpsConfig and lockFpsConfig["Enabled"] and typeof(setfpscap) == "function" then
-            setfpscap(tonumber(lockFpsConfig["FPS"]) or 20)
-        end
-    end)
+    local function ApplyLowFpsCap()
+        pcall(function()
+            local curSettings = getgenv().SettingFarm or farmSettings
+            local lockFpsConfig = curSettings and curSettings["Lock Fps"]
+            if not lockFpsConfig or lockFpsConfig["Enabled"] ~= false then
+                local fpsVal = tonumber(lockFpsConfig and lockFpsConfig["FPS"]) or 15
+                fpsVal = math.max(15, fpsVal)
+                if typeof(setfpscap) == "function" then
+                    setfpscap(fpsVal)
+                elseif typeof(set_fps_cap) == "function" then
+                    set_fps_cap(fpsVal)
+                end
+            end
+        end)
+    end
+    ApplyLowFpsCap()
 
-    -- Màn hình đen / màn hình trắng tiết kiệm GPU
+    -- Màn hình đen / màn hình trắng tiết kiệm GPU (tắt render 3D khi bật)
     pcall(function()
-        if farmSettings["Black Screen"] then
-            local runService = game:GetService("RunService")
-            runService:Set3dRenderingEnabled(false)
+        local runService = game:GetService("RunService")
+        if typeof(runService.Set3dRenderingEnabled) == "function" then
+            runService:Set3dRenderingEnabled(not (farmSettings["Black Screen"] or farmSettings["White Screen"]))
         end
     end)
 
@@ -487,6 +501,14 @@ function sigmahub()
             end
         end
     end)
+
+    -- Cầu nối thông báo: đặt trước các task background để tránh gọi nhầm global nil
+    local alert = function(title, message)
+        if getgenv and getgenv().NatAov_Notify then
+            pcall(getgenv().NatAov_Notify, tostring(title or ""), tostring(message or ""))
+        end
+    end
+    getgenv().alert = alert
 
     -- Tự động mua võ / kỹ năng trong Shop (Haki, Geppo, Soru, Observation, Haki Huyền Thoại)
     local boughtShopSkills = {
@@ -761,12 +783,115 @@ function sigmahub()
     end)
 
     if Config.Configuration.FpsBoost or farmSettings["FPS Boost"] then
-        spawn(function()
-            pcall(
-                loadstring(
-                    game:HttpGet("https://raw.githubusercontent.com/sucvatthieunang/Trackstat/refs/heads/main/cac")
-                )
-            )
+        task.spawn(function()
+            pcall(function()
+                local rs = settings and settings()
+                if rs and rs.Rendering then
+                    pcall(function() rs.Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+                    pcall(function() rs.Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01 end)
+                end
+            end)
+            pcall(function()
+                local lighting = game:GetService("Lighting")
+                lighting.GlobalShadows = false
+                lighting.FogEnd = 9e9
+                pcall(function() lighting.EnvironmentDiffuseScale = 0 end)
+                pcall(function() lighting.EnvironmentSpecularScale = 0 end)
+                pcall(function() lighting.ShadowSoftness = 0 end)
+                for _, child in ipairs(lighting:GetChildren()) do
+                    if child:IsA("PostEffect") or child:IsA("Atmosphere") or child:IsA("Clouds") then
+                        pcall(function()
+                            if child:IsA("PostEffect") then
+                                child.Enabled = false
+                            elseif child:IsA("Clouds") then
+                                child.Enabled = false
+                            else
+                                child.Density = 0
+                            end
+                        end)
+                    end
+                end
+            end)
+            pcall(function()
+                local terrain = workspace:FindFirstChildOfClass("Terrain")
+                if terrain then
+                    terrain.WaterWaveSize = 0
+                    terrain.WaterWaveSpeed = 0
+                    terrain.WaterReflectance = 0
+                    terrain.WaterTransparency = 0
+                    pcall(function()
+                        if typeof(sethiddenproperty) == "function" then
+                            sethiddenproperty(terrain, "Decoration", false)
+                        end
+                    end)
+                end
+            end)
+            local wsNpcsFolder = workspace:FindFirstChild("NPCs")
+            local function StripVfxInstance(obj)
+                if not obj or not obj.Parent then
+                    return
+                end
+                if wsNpcsFolder and obj:IsDescendantOf(wsNpcsFolder) then
+                    return
+                end
+                if
+                    obj:IsA("ParticleEmitter")
+                    or obj:IsA("Trail")
+                    or obj:IsA("Beam")
+                    or obj:IsA("Fire")
+                    or obj:IsA("Smoke")
+                    or obj:IsA("Sparkles")
+                    or obj:IsA("Light")
+                then
+                    obj.Enabled = false
+                elseif obj:IsA("Explosion") then
+                    obj.Visible = false
+                elseif obj:IsA("Decal") or obj:IsA("Texture") then
+                    obj.Transparency = 1
+                elseif obj:IsA("BasePart") then
+                    obj.CastShadow = false
+                    if obj:IsA("MeshPart") then
+                        pcall(function()
+                            obj.RenderFidelity = Enum.RenderFidelity.Performance
+                        end)
+                    end
+                end
+            end
+            if ScriptStorage and ScriptStorage.Connections then
+                if ScriptStorage.Connections.FpsBoostAdded then
+                    pcall(function() ScriptStorage.Connections.FpsBoostAdded:Disconnect() end)
+                end
+                ScriptStorage.Connections.FpsBoostAdded = workspace.DescendantAdded:Connect(function(desc)
+                    local npcsDir = workspace:FindFirstChild("NPCs")
+                    if npcsDir and desc:IsDescendantOf(npcsDir) then
+                        return
+                    end
+                    if
+                        desc:IsA("ParticleEmitter")
+                        or desc:IsA("Trail")
+                        or desc:IsA("Beam")
+                        or desc:IsA("Fire")
+                        or desc:IsA("Smoke")
+                        or desc:IsA("Sparkles")
+                        or desc:IsA("Light")
+                    then
+                        desc.Enabled = false
+                    elseif desc:IsA("Explosion") then
+                        desc.Visible = false
+                    end
+                end)
+            end
+            local count = 0
+            for _, desc in ipairs(workspace:GetDescendants()) do
+                count = count + 1
+                pcall(StripVfxInstance, desc)
+                if count % 400 == 0 then
+                    task.wait()
+                    if not IsCurrentSession() then
+                        return
+                    end
+                end
+            end
         end)
     end
     -- Đã gỡ toàn bộ UI riêng của Kaitun (Sigma Hub UI cũ).
@@ -786,14 +911,8 @@ function sigmahub()
         end
     end
 
-    -- Cầu nối thông báo: thay thông báo Fluent bằng Notify của ProxyLib (định nghĩa bên file UI chính)
+    -- Biến cục bộ dùng cho trạng thái farm trái (alert đã được định nghĩa ở đầu sigmahub)
     local FarmFruitMastery = nil
-    local alert = function(title, message)
-        if getgenv and getgenv().NatAov_Notify then
-            pcall(getgenv().NatAov_Notify, tostring(title or ""), tostring(message or ""))
-        end
-    end
-    getgenv().alert = alert
 
     -- Safe wrappers for executor-dependent functions (bảo vệ trên mobile / executor yếu)
     local function safe_isnetworkowner(part)
@@ -946,7 +1065,17 @@ function sigmahub()
     end)
     function SaveMeleeCache()
         pcall(function()
-            writefile(MeleeCacheFile, game:GetService("HttpService"):JSONEncode(ScriptStorage.Melees))
+            local nowClk = os.clock()
+            local encoded = game:GetService("HttpService"):JSONEncode(ScriptStorage.Melees)
+            if ScriptStorage._lastSavedMeleesJson == encoded then
+                return
+            end
+            if ScriptStorage._lastMeleeSaveAt and (nowClk - ScriptStorage._lastMeleeSaveAt) < 1 then
+                return
+            end
+            ScriptStorage._lastSavedMeleesJson = encoded
+            ScriptStorage._lastMeleeSaveAt = nowClk
+            writefile(MeleeCacheFile, encoded)
         end)
     end
     Character = Players.LocalPlayer.Character
@@ -971,12 +1100,16 @@ function sigmahub()
     })
     setmetatable(ScriptStorage.Enemies, {
         __index = function(_, name)
-            return Services.Workspace.Enemies:FindFirstChild(name) or Services.ReplicatedStorage:FindFirstChild(name)
+            local wsEnemies = Services.Workspace and Services.Workspace:FindFirstChild("Enemies")
+            local rsFolder = Services.ReplicatedStorage
+            return (wsEnemies and wsEnemies:FindFirstChild(name)) or (rsFolder and rsFolder:FindFirstChild(name))
         end,
     })
     setmetatable(ScriptStorage.Map, {
         __index = function(_, name)
-            return Services.Workspace.Map:FindFirstChild(name) or Services.Workspace:FindFirstChild(name)
+            local ws = Services.Workspace
+            local wsMap = ws and ws:FindFirstChild("Map")
+            return (wsMap and wsMap:FindFirstChild(name)) or (ws and ws:FindFirstChild(name))
         end,
     })
     setmetatable(ScriptStorage.Tools, {
@@ -1179,7 +1312,7 @@ function sigmahub()
         print("3. Tác vụ đang chạy:")
         print("   • MainTask: " .. tostring(ScriptStorage.Task and ScriptStorage.Task.MainTask or "N/A"))
         print("   • SubTask : " .. tostring(ScriptStorage.Task and ScriptStorage.Task.SubTask or "N/A"))
-        print("   • Task hiện tại: " .. tostring(activeTaskName or "Chưa chọn"))
+        print("   • Task hiện tại: " .. tostring(CurrentTask or "Chưa chọn"))
 
         print("4. Vật phẩm cốt lõi (V4 / Soul Guitar):")
         local bp = LocalPlayer:FindFirstChild("Backpack")
@@ -1351,30 +1484,34 @@ function sigmahub()
         if getgenv().LoadingRaidFruit then
             return true
         end
+        local nowClk = os.clock()
+        if ScriptStorage._isInRaidCacheAt and (nowClk - ScriptStorage._isInRaidCacheAt) < 0.4 then
+            return ScriptStorage._isInRaidCacheVal
+        end
         local rc = FunctionsHandler and rawget(FunctionsHandler, "RaidController")
+        local active = false
         if IsRaidTimerActive() then
-            return true
-        end
-        local atStation = (SeaIndex == 2 and CalculateDistance(Vector3.new(-6438.73535, 250.645355, -4501.50684)) <= 800)
-            or (SeaIndex == 3 and CalculateDistance(Vector3.new(-5016.0, 314.0, -2823.0)) <= 800)
-        if not atStation then
-            local loadedAnchor = GetLoadedRaidMapAnchor()
-            if loadedAnchor then
-                return true
+            active = true
+        else
+            local atStation = (SeaIndex == 2 and CalculateDistance(Vector3.new(-6438.73535, 250.645355, -4501.50684)) <= 800)
+                or (SeaIndex == 3 and CalculateDistance(Vector3.new(-5016.0, 314.0, -2823.0)) <= 800)
+            if not atStation and GetLoadedRaidMapAnchor() then
+                active = true
+            elseif rc and rc.Methods and rc.Methods.GetCurrentRaidIsland then
+                local ok, island = pcall(function()
+                    return rc.Methods.GetCurrentRaidIsland:Call()
+                end)
+                if ok and island then
+                    active = true
+                end
+            end
+            if not active and rc and rc.Get and rc:Get("IsInRaidProcess") and atStation then
+                active = true
             end
         end
-        if rc and rc.Methods and rc.Methods.GetCurrentRaidIsland then
-            local ok, island = pcall(function()
-                return rc.Methods.GetCurrentRaidIsland:Call()
-            end)
-            if ok and island then
-                return true
-            end
-        end
-        if rc and rc.Get and rc:Get("IsInRaidProcess") and atStation then
-            return true
-        end
-        return false
+        ScriptStorage._isInRaidCacheAt = nowClk
+        ScriptStorage._isInRaidCacheVal = active
+        return active
     end
     setmetatable(Remotes, {
         __index = function(_, remoteName)
@@ -1405,28 +1542,45 @@ function sigmahub()
     })
     Tasks = {}
     function AwaitUntilPlayerLoaded(player, timeoutSeconds)
+        player = player or LocalPlayer
+        if not player then
+            return
+        end
         repeat
             task.wait()
         until player.Character
-        player.Character:WaitForChild("Humanoid")
+        local hum = player.Character:WaitForChild("Humanoid", timeoutSeconds or 10)
+        if not hum then
+            return
+        end
         repeat
             task.wait()
-        until player.Character.Humanoid.Health > 0
+            local char = player.Character
+            hum = char and char:FindFirstChildOfClass("Humanoid")
+        until hum and hum.Health > 0
     end
     function AddPoint()
+        local data = LocalPlayer and LocalPlayer:FindFirstChild("Data")
+        local statsFolder = data and data:FindFirstChild("Stats")
+        if not statsFolder then
+            return
+        end
         local stats = {}
         local chosenStat
-        for _, statNode in ipairs(LocalPlayer.Data.Stats:GetChildren()) do
+        for _, statNode in ipairs(statsFolder:GetChildren()) do
             if statNode and statNode:FindFirstChild("Level") then
                 stats[statNode.Name] = statNode.Level.Value
             end
         end
+        local defLevel = tonumber(stats.Defense) or 0
+        local meleeLevel = tonumber(stats.Melee) or 0
+        local curLevel = tonumber(ScriptStorage.PlayerData and ScriptStorage.PlayerData.Level) or 1
         if
-            stats.Defense < MaxLevel
-            and (stats.Defense < math.min(400, ScriptStorage.PlayerData.Level / 20) or MaxLevel - stats.Melee < 100)
+            defLevel < MaxLevel
+            and (defLevel < math.min(400, curLevel / 20) or MaxLevel - meleeLevel < 100)
         then
             chosenStat = "Defense"
-        elseif stats.Melee < MaxLevel then
+        elseif meleeLevel < MaxLevel then
             chosenStat = "Melee"
         else
             chosenStat = "Sword"
@@ -1435,20 +1589,14 @@ function sigmahub()
     end
     local currencyColors = { Currencies = { Level = "#00FF48", Beli = "#FF7800", Fragments = "#6C00FF" }, Races = {} }
     function RefreshPlayerData()
-        for _, statNode in LocalPlayer.Data:GetChildren() do
+        local data = LocalPlayer and LocalPlayer:FindFirstChild("Data")
+        if not data then
+            return
+        end
+        for _, statNode in ipairs(data:GetChildren()) do
             pcall(function()
                 ScriptStorage.PlayerData[statNode.Name] = statNode.Value
             end)
-        end
-        local line = ""
-        for statName, statValue in ScriptStorage.PlayerData do
-            local color = currencyColors.Currencies[statName]
-            if color then
-                line = line .. '<font color="' .. color .. '">' .. statName .. "</font>: " .. statValue .. " "
-            end
-        end
-        if ScriptStorage.Interface then
-            SetText("Currencies", line)
         end
     end
     function RefreshRace()
@@ -1553,17 +1701,14 @@ function sigmahub()
         end
     end
     function RefreshMelees(returnOnly)
+        if not returnOnly then
+            return
+        end
         local line = ""
         for meleeName, meleeLevel in ScriptStorage.Melees do
             line = line .. meleeName .. ": " .. meleeLevel .. " "
         end
-        line = line == "" and "[0]" or line
-        if returnOnly then
-            return line
-        end
-        if ScriptStorage.Interface then
-            SetText("Melees", line)
-        end
+        return line == "" and "[0]" or line
     end
     function GetMeleeTool(meleeName)
         if ScriptStorage.Tools[meleeName] then
@@ -1609,33 +1754,40 @@ function sigmahub()
         DebugLog("Melee check", tool)
         if tool and typeof(tool) == "Instance" and tool:IsA("Tool") then
             if tool.ToolTip == "Melee" then
-                local levelValue = tool:WaitForChild("Level", 5)
+                local levelValue = tool:FindFirstChild("Level") or tool:WaitForChild("Level", 5)
                 if not levelValue then
                     return
                 end
-                if ScriptStorage.Connections.Melees then
-                    ScriptStorage.Connections.Melees:Disconnect()
-                end
-                ScriptStorage.CurrentMeleeData.Name = tool.Name
-                pcall(function()
-                    ScriptStorage.Connections.Melees:Destroy()
-                end)
                 local function recordMeleeMastery(val)
+                    local changed = ScriptStorage.Melees[tool.Name] ~= val
                     ScriptStorage.Melees[tool.Name] = val
                     if tool.Name == "Dragon Breath" then
                         ScriptStorage.Melees["Dragon Claw"] = val
                     elseif tool.Name == "Dragon Claw" then
                         ScriptStorage.Melees["Dragon Breath"] = val
                     end
+                    return changed
                 end
+                if ScriptStorage._hookedMeleeTool == tool and ScriptStorage.Connections.Melees and ScriptStorage.Connections.Melees.Connected then
+                    ScriptStorage.CurrentMeleeData.Name = tool.Name
+                    if recordMeleeMastery(levelValue.Value) then
+                        SaveMeleeCache()
+                    end
+                    return
+                end
+                if ScriptStorage.Connections.Melees then
+                    pcall(function() ScriptStorage.Connections.Melees:Disconnect() end)
+                end
+                ScriptStorage._hookedMeleeTool = tool
+                ScriptStorage.CurrentMeleeData.Name = tool.Name
                 ScriptStorage.Connections.Melees = levelValue.Changed:Connect(function(newValue)
-                    recordMeleeMastery(newValue)
-                    RefreshMelees()
-                    SaveMeleeCache()
+                    if recordMeleeMastery(newValue) then
+                        SaveMeleeCache()
+                    end
                 end)
-                recordMeleeMastery(levelValue.Value)
-                RefreshMelees()
-                SaveMeleeCache()
+                if recordMeleeMastery(levelValue.Value) then
+                    SaveMeleeCache()
+                end
             elseif tool.ToolTip == "Blox Fruit" or string.find(tostring(tool.Name), "Fruit") then
                 task.spawn(function()
                     if getgenv().LoadingRaidFruit or (FunctionsHandler.RaidController and FunctionsHandler.RaidController:Get("IsInRaidProcess")) then
@@ -1658,7 +1810,9 @@ function sigmahub()
         end
     end
     SetText("MainTextLabel", "Refreshing Player Data")
-    MeleeCheck(LocalPlayer.Character:FindFirstChildOfClass("Tool"))
+    if LocalPlayer and LocalPlayer.Character then
+        MeleeCheck(LocalPlayer.Character:FindFirstChildOfClass("Tool"))
+    end
     RefreshPlayerData()
     function RegisterLocalPlayerEventsConnection()
         task.spawn(function()
@@ -2190,12 +2344,13 @@ function sigmahub()
     end
     function CheckIsPlayerAlive(player)
         player = player or LocalPlayer
-        return player
-            and player.Character
-            and player.Character.Humanoid
-            and player.Character.HumanoidRootPart
-            and player.Character.Head
-            and player.Character.Humanoid.Health > 0
+        local char = player and player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        return char ~= nil
+            and hum ~= nil
+            and char:FindFirstChild("HumanoidRootPart") ~= nil
+            and char:FindFirstChild("Head") ~= nil
+            and hum.Health > 0
     end
     function ConvertTo(vectorType, source)
         return vectorType.new(source.X, source.Y, source.Z)
@@ -2234,7 +2389,6 @@ function sigmahub()
     end
     DispTime = FormatElapsedTime -- Alias tương thích ngược
     CalculateDistance = CaculateDistance
-    CalculateCircleDirection = CaculateCircreDirection
     function GetCurrentDateTime()
         local now = os.date("*t")
         local hour = now.hour
@@ -2276,34 +2430,29 @@ function sigmahub()
         local newPos = pos + offset
         return CFrame.new(RoundVector3Down(newPos))
     end
+    CalculateCircleDirection = CaculateCircreDirection
     function GetMonAsSortedRange()
         local found = {}
         local enemiesFolder = Services.Workspace:FindFirstChild("Enemies")
         if enemiesFolder then
             for _, entity in ipairs(enemiesFolder:GetChildren()) do
-                if
-                    entity
-                    and entity:FindFirstChild("Humanoid")
-                    and entity:FindFirstChild("HumanoidRootPart")
-                    and entity.Humanoid.Health > 0
-                then
+                local hum = entity and entity:FindFirstChild("Humanoid")
+                local root = hum and entity:FindFirstChild("HumanoidRootPart")
+                if root and hum.Health > 0 then
                     table.insert(found, entity)
                 end
             end
         end
-        for _, entity in ipairs(game.ReplicatedStorage:GetChildren()) do
-            if
-                entity
-                and entity:FindFirstChild("Humanoid")
-                and entity:FindFirstChild("HumanoidRootPart")
-                and entity.Humanoid.Health > 0
-            then
-                table.insert(found, entity)
+        if #found > 1 then
+            local char = game.Players.LocalPlayer and game.Players.LocalPlayer.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                local originPos = hrp.Position
+                table.sort(found, function(entityA, entityB)
+                    return (entityA.HumanoidRootPart.Position - originPos).Magnitude < (entityB.HumanoidRootPart.Position - originPos).Magnitude
+                end)
             end
         end
-        table.sort(found, function(entityA, entityB)
-            return CaculateDistance(entityA.HumanoidRootPart.CFrame) < CaculateDistance(entityB.HumanoidRootPart.CFrame)
-        end)
         return found
     end
     function GetMeleeIdByName(name)
@@ -2509,6 +2658,8 @@ function sigmahub()
         end
         return nil, false
     end
+    local IsPosInUnderwaterCity
+    local IsPlayerInUnderwaterCity
     function FlyToMeleeNpc(npcName, taskTitle)
         local startAt = os.clock()
         local arrivedAnchorAt = nil
@@ -2887,7 +3038,10 @@ function sigmahub()
         BlacklistedQuestIds = { BartiloQuest = 1, CitizenQuest = 1, Trainees = 1, MarineQuest = 1, ImpelQuest = 1 },
     }
     local J = QuestManager -- Alias tương thích ngược
-    local GuideNPCList = require(game.ReplicatedStorage.GuideModule).Data.NPCList
+    local okGuideMod, guideModRes = pcall(function()
+        return require(game.ReplicatedStorage:WaitForChild("GuideModule", 5))
+    end)
+    local GuideNPCList = (okGuideMod and type(guideModRes) == "table" and guideModRes.Data and guideModRes.Data.NPCList) or {}
     -- Chờ nạp dữ liệu người chơi an toàn (LocalPlayer.Data.Level)
     local dataLoadTimeout = os.time() + 10
     repeat
@@ -2912,21 +3066,41 @@ function sigmahub()
                 pcall(RefreshPlayerData)
             end
         end
-        local highestLevelReq = 0
+        local minSeaLevelReq = (SeaIndex == 2 and 700) or (SeaIndex == 3 and 1500) or 0
+        local maxSeaLevelReq = (SeaIndex == 1 and 699) or (SeaIndex == 2 and 1499) or math.huge
+        local playerLevel = tonumber(ScriptStorage.PlayerData and ScriptStorage.PlayerData.Level) or 1
+        local highestLevelReq = -1
         local matchedQuest = nil
         for questId, questList in pairs(QuestManager.Quests) do
             if not QuestManager.BlacklistedQuestIds[questId] then
                 local firstStep = questList[1]
                 if
                     firstStep
+                    and firstStep.LevelReq >= minSeaLevelReq
+                    and firstStep.LevelReq <= maxSeaLevelReq
                     and firstStep.LevelReq >= highestLevelReq
-                    and firstStep.LevelReq <= ScriptStorage.PlayerData.Level
+                    and firstStep.LevelReq <= playerLevel
                 then
                     highestLevelReq = firstStep.LevelReq
                     matchedQuest = questList
                     self.CurrentQuestId = questId
-                    if ScriptStorage.PlayerData.Level >= 1500 and SeaIndex == 2 and questId == "ForgottenQuest" then
-                        break
+                end
+            end
+        end
+        if not matchedQuest then
+            highestLevelReq = -1
+            for questId, questList in pairs(QuestManager.Quests) do
+                if not QuestManager.BlacklistedQuestIds[questId] then
+                    local firstStep = questList[1]
+                    if
+                        firstStep
+                        and firstStep.LevelReq <= maxSeaLevelReq
+                        and firstStep.LevelReq >= highestLevelReq
+                        and firstStep.LevelReq <= playerLevel
+                    then
+                        highestLevelReq = firstStep.LevelReq
+                        matchedQuest = questList
+                        self.CurrentQuestId = questId
                     end
                 end
             end
@@ -2974,10 +3148,15 @@ function sigmahub()
 
     function QuestManager.AbandonQuest()
         DebugLog("Abandon Quest")
+        ScriptStorage._hudQuestCacheAt = 0
         Remotes.CommF_:InvokeServer("AbandonQuest")
     end
 
     function QuestManager.ReadQuestProgressFromHud()
+        local nowClk = os.clock()
+        if ScriptStorage._hudQuestCacheAt and (nowClk - ScriptStorage._hudQuestCacheAt) < 0.35 then
+            return ScriptStorage._hudQuestCacheText or ""
+        end
         local rawText = ""
         pcall(function()
             local playerGui = LocalPlayer and LocalPlayer:FindFirstChild("PlayerGui")
@@ -3093,16 +3272,88 @@ function sigmahub()
             end
             local questContainer = mainGui and mainGui:FindFirstChild("Quest")
             if not scanContainerForQuest(questContainer, 1500) then
-                if not scanContainerForQuest(mainGui, 15000) then
-                    scanContainerForQuest(playerGui, 25000)
+                local canDeepScan = (not questContainer or questContainer.Visible)
+                    or not ScriptStorage._lastHudDeepScanAt
+                    or (nowClk - ScriptStorage._lastHudDeepScanAt) >= 2.5
+                if canDeepScan then
+                    ScriptStorage._lastHudDeepScanAt = nowClk
+                    if not scanContainerForQuest(mainGui, 15000) then
+                        scanContainerForQuest(playerGui, 25000)
+                    end
                 end
             end
         end)
+        ScriptStorage._hudQuestCacheAt = nowClk
+        ScriptStorage._hudQuestCacheText = rawText
         return rawText
     end
 
     function QuestManager.GetCurrentClaimQuest(self, rawOnly)
         return GetCurrentClaimQuest(rawOnly)
+    end
+
+    function QuestManager.IsQuestMobValidForCurrentSea(self, questMobName)
+        if type(questMobName) ~= "string" or questMobName == "" or questMobName == "__QUEST_VISIBLE__" then
+            return true
+        end
+        local cleanMob = string.lower(questMobName)
+            :gsub("%b[]", "")
+            :gsub("mil%.%s*", "military ")
+            :gsub("possessed", "posessed")
+            :gsub("[^%a%d]", "")
+            :gsub("s$", "")
+        if cleanMob == "" then
+            return true
+        end
+        local minSeaLevelReq = (SeaIndex == 2 and 700) or (SeaIndex == 3 and 1500) or 0
+        local maxSeaLevelReq = (SeaIndex == 1 and 699) or (SeaIndex == 2 and 1499) or math.huge
+        local matchedAny = false
+        local matchedCurrentSea = false
+        for questId, questList in pairs(self.Quests or {}) do
+            for _, questStep in ipairs(questList) do
+                local stepReq = tonumber(questStep.LevelReq) or 0
+                local stepMatches = false
+                if questStep.Task then
+                    for taskMob, _ in pairs(questStep.Task) do
+                        local cleanTask = string.lower(tostring(taskMob))
+                            :gsub("%b[]", "")
+                            :gsub("mil%.%s*", "military ")
+                            :gsub("possessed", "posessed")
+                            :gsub("[^%a%d]", "")
+                            :gsub("s$", "")
+                        if cleanTask == cleanMob then
+                            stepMatches = true
+                            break
+                        end
+                    end
+                end
+                if not stepMatches and type(questStep.Name) == "string" then
+                    local cleanStep = string.lower(questStep.Name)
+                        :gsub("%b[]", "")
+                        :gsub("mil%.%s*", "military ")
+                        :gsub("possessed", "posessed")
+                        :gsub("[^%a%d]", "")
+                        :gsub("s$", "")
+                    if cleanStep == cleanMob then
+                        stepMatches = true
+                    end
+                end
+                if stepMatches then
+                    matchedAny = true
+                    if questId == "BartiloQuest" then
+                        if SeaIndex == 2 then
+                            matchedCurrentSea = true
+                        end
+                    elseif stepReq >= minSeaLevelReq and stepReq <= maxSeaLevelReq then
+                        matchedCurrentSea = true
+                    end
+                end
+            end
+        end
+        if matchedAny and not matchedCurrentSea then
+            return false
+        end
+        return true
     end
 
     function QuestManager.ResolveActiveTarget(self, questMobName)
@@ -3116,12 +3367,12 @@ function sigmahub()
             local _, _, _, _, expectedTarget = self:GetCurrentQuest()
             return expectedTarget
         end
-        local cleanMob = string.lower(questMobName):gsub("%b[]", ""):gsub("mil%.%s*", "military "):gsub("[^%a%d]", ""):gsub("s$", "")
+        local cleanMob = string.lower(questMobName):gsub("%b[]", ""):gsub("mil%.%s*", "military "):gsub("possessed", "posessed"):gsub("[^%a%d]", ""):gsub("s$", "")
         for _, questList in pairs(self.Quests or {}) do
             for _, questStep in ipairs(questList) do
                 if questStep.Task then
                     for taskMob, _ in pairs(questStep.Task) do
-                        local cleanTask = string.lower(tostring(taskMob)):gsub("%b[]", ""):gsub("mil%.%s*", "military "):gsub("[^%a%d]", ""):gsub("s$", "")
+                        local cleanTask = string.lower(tostring(taskMob)):gsub("%b[]", ""):gsub("mil%.%s*", "military "):gsub("possessed", "posessed"):gsub("[^%a%d]", ""):gsub("s$", "")
                         if cleanMob ~= "" and cleanMob == cleanTask then
                             return tostring(taskMob):gsub("^Mil%.%s*", "Military ")
                         end
@@ -3129,7 +3380,7 @@ function sigmahub()
                 end
                 local stepName = questStep.Name
                 if type(stepName) == "string" then
-                    local cleanStep = string.lower(stepName):gsub("%b[]", ""):gsub("mil%.%s*", "military "):gsub("[^%a%d]", ""):gsub("s$", "")
+                    local cleanStep = string.lower(stepName):gsub("%b[]", ""):gsub("mil%.%s*", "military "):gsub("possessed", "posessed"):gsub("[^%a%d]", ""):gsub("s$", "")
                     if cleanMob ~= "" and cleanMob == cleanStep then
                         local taskMob = questStep.Task and next(questStep.Task)
                         return tostring(taskMob or stepName):gsub("^Mil%.%s*", "Military ")
@@ -3148,6 +3399,7 @@ function sigmahub()
     end
 
     function QuestManager.StartQuest(questId, step)
+        ScriptStorage._hudQuestCacheAt = 0
         if not ScriptStorage._colorsDealerSynced then
             ScriptStorage._colorsDealerSynced = true
             task.spawn(function()
@@ -3185,11 +3437,17 @@ function sigmahub()
         if _G.Stop then
             return
         end
-        local trackedRoot = game.Players.LocalPlayer.Character.HumanoidRootPart
-        HumanoidRootPart = game.Players.LocalPlayer.Character:WaitForChild("HumanoidRootPart")
+        local char = game.Players.LocalPlayer and game.Players.LocalPlayer.Character
+        local trackedRoot = char and char:FindFirstChild("HumanoidRootPart")
+        if not trackedRoot then
+            return
+        end
+        HumanoidRootPart = trackedRoot
         if CaculateDistance(trackedRoot.CFrame) > 250 then
             pcall(function()
-                TweenInstance:Cancel()
+                if TweenInstance then
+                    TweenInstance:Cancel()
+                end
             end)
             TweenDebounce = true
             trackedRoot.CFrame = HumanoidRootPart.CFrame
@@ -3600,6 +3858,9 @@ function sigmahub()
             ScriptStorage.Connections.TweenNoClip:Disconnect()
         end)
     end
+    local _noclipChar = nil
+    local _noclipParts = {}
+    local _noclipScanAt = 0
     ScriptStorage.Connections.TweenNoClip = Services.RunService.Stepped:Connect(function()
         if _G.Stop or not TweenInstance or TweenInstance.PlaybackState ~= Enum.PlaybackState.Playing then
             return
@@ -3608,8 +3869,20 @@ function sigmahub()
         if not char then
             return
         end
-        for _, part in ipairs(char:GetDescendants()) do
-            if part:IsA("BasePart") and part.CanCollide then
+        local nowClk = os.clock()
+        if char ~= _noclipChar or (nowClk - _noclipScanAt) >= 1.2 then
+            _noclipChar = char
+            _noclipScanAt = nowClk
+            _noclipParts = {}
+            for _, part in ipairs(char:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    table.insert(_noclipParts, part)
+                end
+            end
+        end
+        for i = 1, #_noclipParts do
+            local part = _noclipParts[i]
+            if part.Parent and part.CanCollide then
                 part.CanCollide = false
             end
         end
@@ -3661,14 +3934,14 @@ function sigmahub()
             TweenInstance = nil
         end
     end
-    local function IsPosInUnderwaterCity(pos)
+    IsPosInUnderwaterCity = function(pos)
         if not pos then
             return false
         end
         local vec = (typeof(pos) == "CFrame") and pos.Position or pos
         return typeof(vec) == "Vector3" and vec.X > 50000 and vec.X < 70000
     end
-    local function IsPlayerInUnderwaterCity()
+    IsPlayerInUnderwaterCity = function()
         local char = LocalPlayer and LocalPlayer.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         return (hrp and IsPosInUnderwaterCity(hrp.Position)) and true or false
@@ -3960,8 +4233,8 @@ function sigmahub()
         local currentSettings = getgenv().SettingFarm or farmSettings
         local configuredSpeed = tonumber(overrideSpeed)
             or tonumber(currentSettings and currentSettings["Tween Speed"])
-            or 130
-        configuredSpeed = math.clamp(configuredSpeed, 40, 250)
+            or 110
+        configuredSpeed = math.clamp(configuredSpeed, 40, 180)
         local travelSpeed = (travelDist < 18 and math.min(35, configuredSpeed) or configuredSpeed)
         local duration = math.max(travelDist / travelSpeed, 0.05)
 
@@ -3979,7 +4252,8 @@ function sigmahub()
         local bladehits = {}
         local char = game.Players.LocalPlayer.Character
         local myHrp = char and char:FindFirstChild("HumanoidRootPart")
-        if not myHrp then
+        local myHum = char and char:FindFirstChildOfClass("Humanoid")
+        if not myHrp or not myHum or myHum.Health <= 0 then
             return bladehits
         end
         local enemiesFolder = workspace:FindFirstChild("Enemies")
@@ -3988,7 +4262,7 @@ function sigmahub()
                 local inRange = enemy:FindFirstChild("Humanoid")
                     and enemy:FindFirstChild("HumanoidRootPart")
                     and enemy.Humanoid.Health > 0
-                    and (enemy.HumanoidRootPart.Position - myHrp.Position).Magnitude <= 60
+                    and (enemy.HumanoidRootPart.Position - myHrp.Position).Magnitude <= 48
                 if inRange then
                     table.insert(bladehits, enemy)
                 end
@@ -3997,38 +4271,18 @@ function sigmahub()
         return bladehits
     end
     function Getplayerhit()
-        local bladehits = {}
-        local char = game.Players.LocalPlayer.Character
-        local myHrp = char and char:FindFirstChild("HumanoidRootPart")
-        if not myHrp then
-            return bladehits
-        end
-        local charsFolder = workspace:FindFirstChild("Characters")
-        if charsFolder then
-            for _, enemy in ipairs(charsFolder:GetChildren()) do
-                local inRange = enemy.Name ~= game.Players.LocalPlayer.Name
-                    and enemy:FindFirstChild("Humanoid")
-                    and enemy:FindFirstChild("HumanoidRootPart")
-                    and enemy.Humanoid.Health > 0
-                    and (enemy.HumanoidRootPart.Position - myHrp.Position).Magnitude <= 60
-                if inRange then
-                    table.insert(bladehits, enemy)
-                end
-            end
-        end
-        return bladehits
+        return {}
     end
     local netModule = Services.ReplicatedStorage.Modules.Net
     local attackRemote = require(netModule):RemoteEvent("RegisterAttack", true)
     local hitRemote = require(netModule):RemoteEvent("RegisterHit", true)
     function AttackObject:Attack()
-        local targets = {}
-        for _, hitEntry in ipairs(GetAllBladeHits()) do
-            table.insert(targets, hitEntry)
+        local char = game.Players.LocalPlayer.Character
+        local myHum = char and char:FindFirstChildOfClass("Humanoid")
+        if not char or not myHum or myHum.Health <= 0 or not char:FindFirstChildOfClass("Tool") then
+            return
         end
-        for _, hitEntry in ipairs(Getplayerhit()) do
-            table.insert(targets, hitEntry)
-        end
+        local targets = GetAllBladeHits()
         if #targets == 0 then
             return
         end
@@ -4040,6 +4294,9 @@ function sigmahub()
             local rootPart = hitEntry:FindFirstChild("HumanoidRootPart")
             if rootPart then
                 table.insert(payload[2], { [1] = hitEntry, [2] = rootPart })
+                if #payload[2] >= 6 then
+                    break
+                end
             end
         end
         if payload[1] and #payload[2] > 0 then
@@ -4049,12 +4306,12 @@ function sigmahub()
     end
     local lastFastAttackTick = 0
     task.spawn(function()
-        while task.wait(0.13) do
+        while task.wait(0.17) do
             if not IsCurrentSession() then
                 break
             end
             local isPaused = getgenv().__KaitunSafetyPauseUntil and os.clock() < getgenv().__KaitunSafetyPauseUntil
-            if not _G.Stop and not isPaused and (tick() - lastFastAttackTick < 0.45) then
+            if not _G.Stop and not isPaused and (tick() - lastFastAttackTick < 0.9) then
                 pcall(function()
                     AttackObject:Attack()
                 end)
@@ -4067,7 +4324,7 @@ function sigmahub()
     end
     CombatController = {
         GRAB = true,
-        GRAB_DISTANCE = SeaIndex == 1 and 120 or 150,
+        GRAB_DISTANCE = SeaIndex == 1 and 95 or 115,
         MAX_ATTACK_DURATION = 15,
         MAX_ATTACK_DURATION_2 = 60,
         LEVITATE_TIME = 0,
@@ -4075,7 +4332,7 @@ function sigmahub()
     }
     LastFound = os.time()
     function CombatController.Grab(mobName)
-        if not CombatController.GRAB or (GrabDebounce and (os.clock() - GrabDebounce) < 0.2) then
+        if not CombatController.GRAB or (GrabDebounce and (os.clock() - GrabDebounce) < 0.3) then
             return
         end
         GrabDebounce = os.clock()
@@ -4252,7 +4509,7 @@ function sigmahub()
                 local noDamageAttempts = MonResult:GetAttribute("NoDamageAttempts") or 0
                 local lastObservedHealth = (MonResult:FindFirstChild("Humanoid") and MonResult.Humanoid.Health) or math.huge
                 local noDamageSince = nil
-                while task.wait() do
+                while task.wait(0.08) do
                     if _G.Stop then
                         return
                     end
@@ -4556,10 +4813,13 @@ function sigmahub()
                 end
                 if not regionList then
                     local foundNpc = nil
-                    for _, cand in ipairs(Services.Workspace.Enemies:GetChildren()) do
-                        if cand.Name == mobName and (cand:GetAttribute("FailureCount") or 0) < 3 then
-                            foundNpc = cand
-                            break
+                    local wsEnemies = Services.Workspace and Services.Workspace:FindFirstChild("Enemies")
+                    if wsEnemies then
+                        for _, cand in ipairs(wsEnemies:GetChildren()) do
+                            if cand.Name == mobName and (cand:GetAttribute("FailureCount") or 0) < 3 then
+                                foundNpc = cand
+                                break
+                            end
                         end
                     end
                     if not foundNpc then
@@ -4818,6 +5078,11 @@ function sigmahub()
         if Storage and Storage.Get and Storage:Get("RainbowHakiCompleted") then
             return true
         end
+        local nowSec = os.time()
+        if ScriptStorage._rainbowCheckAt and (nowSec - ScriptStorage._rainbowCheckAt) < 5 then
+            return ScriptStorage._rainbowCheckVal == true
+        end
+        ScriptStorage._rainbowCheckAt = nowSec
         local isDone = false
         pcall(function()
             local status = Remotes.CommF_:InvokeServer("HornedMan", "Bet")
@@ -4829,6 +5094,7 @@ function sigmahub()
                 end
             end
         end)
+        ScriptStorage._rainbowCheckVal = isDone
         return isDone
     end
 
@@ -5071,10 +5337,17 @@ function sigmahub()
 
         -- 6. Điều kiện 2: Phải có Đảo Bí Ẩn (MysticIsland) hoặc đã có quyền mở cửa Temple of Time
         local mysticIsland = GetMysticIsland()
-        local templeDoorCheck = false
-        pcall(function()
-            templeDoorCheck = Remotes.CommF_:InvokeServer("CheckTempleDoor")
-        end)
+        local nowSec = os.time()
+        if not ScriptStorage._templeDoorCheckAt or (nowSec - ScriptStorage._templeDoorCheckAt) >= 3 then
+            ScriptStorage._templeDoorCheckAt = nowSec
+            local okTd, tdRes = pcall(function()
+                return Remotes.CommF_:InvokeServer("CheckTempleDoor")
+            end)
+            if okTd then
+                ScriptStorage._templeDoorCacheVal = tdRes
+            end
+        end
+        local templeDoorCheck = ScriptStorage._templeDoorCacheVal or false
 
         -- Trường hợp 1: Đã xong bánh răng xanh trên đảo, cửa mở -> Vào gạt cần
         if templeDoorCheck then
@@ -5264,7 +5537,8 @@ function sigmahub()
                 return
             else
                 SetTask("MainTask", "Race V4 | Temple of Time | Pulling the Lever")
-                local templeMap = workspace.Map:FindFirstChild("Temple of Time")
+                local wsMap = workspace:FindFirstChild("Map")
+                local templeMap = wsMap and wsMap:FindFirstChild("Temple of Time")
                 local leverPrompt = templeMap
                     and templeMap:FindFirstChild("Lever")
                     and templeMap.Lever:FindFirstChild("Prompt")
@@ -5318,6 +5592,14 @@ function sigmahub()
         end
         if ScriptStorage.Melees and ScriptStorage.Melees["Electro"] then
             ScriptStorage._madScientistSessionDone = true
+            return nil
+        end
+        if CanPurchase and CanPurchase["Electro"] == true then
+            ScriptStorage._madScientistSessionDone = true
+            if Storage and Storage.Set then
+                Storage:Set("MadScientistQuestDone", true)
+                Storage:Save()
+            end
             return nil
         end
         if typeof(HasOwnedGodhuman) == "function" and HasOwnedGodhuman() then
@@ -5520,56 +5802,124 @@ function sigmahub()
             return true
         end
 
-        local function ClickDialogueBtn(btn)
+        local function IsDialogueOpen(dlg)
+            return dlg ~= nil and dlg.Parent ~= nil and IsGuiActuallyVisible(dlg)
+        end
+
+        local function FireBtnSignals(btn, includeDownUp, forceVim)
             if not btn or not btn:IsA("GuiButton") or not IsGuiActuallyVisible(btn) then
                 return false
             end
-            pcall(function()
-                if typeof(firesignal) == "function" then
-                    firesignal(btn.MouseButton1Down)
-                    firesignal(btn.MouseButton1Up)
-                    firesignal(btn.MouseButton1Click)
-                    firesignal(btn.Activated)
-                    if btn.TouchTap then
-                        firesignal(btn.TouchTap)
-                    end
-                end
-            end)
+            local firedViaConn = false
+            local sigOrder = includeDownUp
+                and { "MouseButton1Down", "MouseButton1Up", "MouseButton1Click", "Activated", "TouchTap" }
+                or { "MouseButton1Click", "Activated", "MouseButton1Down", "MouseButton1Up", "TouchTap" }
             pcall(function()
                 if typeof(getconnections) == "function" then
-                    for _, sigName in ipairs({ "MouseButton1Down", "MouseButton1Up", "MouseButton1Click", "Activated", "TouchTap" }) do
+                    for _, sigName in ipairs(sigOrder) do
                         local sig = btn[sigName]
                         if sig then
-                            for _, conn in ipairs(getconnections(sig)) do
-                                pcall(function()
-                                    conn:Fire()
-                                end)
+                            local conns = getconnections(sig)
+                            if conns and #conns > 0 then
+                                for _, conn in ipairs(conns) do
+                                    pcall(function()
+                                        if conn.Fire then
+                                            conn:Fire()
+                                        elseif conn.Function then
+                                            conn.Function()
+                                        end
+                                        firedViaConn = true
+                                    end)
+                                end
+                                if firedViaConn and not includeDownUp then
+                                    break
+                                end
                             end
                         end
                     end
                 end
             end)
-            pcall(function()
-                local absPos = btn.AbsolutePosition
-                local absSize = btn.AbsoluteSize
-                if absSize and absSize.X > 0 and absSize.Y > 0 then
-                    local vim = game:GetService("VirtualInputManager")
-                    local sg = btn:FindFirstAncestorOfClass("ScreenGui")
-                    local addInset = 0
-                    if sg and not sg.IgnoreGuiInset then
-                        local okInset, guiInset = pcall(function()
-                            return game:GetService("GuiService"):GetGuiInset()
-                        end)
-                        addInset = (okInset and guiInset and guiInset.Y) or 0
-                    end
-                    local cx = absPos.X + (absSize.X * 0.5)
-                    local cy = absPos.Y + (absSize.Y * 0.5) + addInset
-                    vim:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
-                    task.wait(0.03)
-                    vim:SendMouseButtonEvent(cx, cy, 0, false, game, 1)
+            if (not firedViaConn or includeDownUp) and typeof(firesignal) == "function" then
+                if includeDownUp then
+                    pcall(function() firesignal(btn.MouseButton1Down) end)
+                    pcall(function() firesignal(btn.MouseButton1Up) end)
                 end
-            end)
+                pcall(function()
+                    firesignal(btn.MouseButton1Click)
+                    firedViaConn = true
+                end)
+                if not firedViaConn or includeDownUp then
+                    pcall(function()
+                        firesignal(btn.Activated)
+                        firedViaConn = true
+                    end)
+                end
+                if includeDownUp and btn.TouchTap then
+                    pcall(function() firesignal(btn.TouchTap) end)
+                end
+            end
+            if not firedViaConn or forceVim then
+                pcall(function()
+                    local bb = btn:FindFirstAncestorOfClass("BillboardGui")
+                    if bb then
+                        local cam = workspace.CurrentCamera
+                        local ad = bb.Adornee or bb.Parent
+                        local pos = nil
+                        if ad and ad:IsA("BasePart") then
+                            pos = ad.Position
+                        elseif ad and ad:IsA("Attachment") then
+                            pos = ad.WorldPosition
+                        elseif ad and ad:IsA("Model") then
+                            local okP, piv = pcall(function() return ad:GetPivot() end)
+                            pos = okP and piv and piv.Position
+                        end
+                        if cam and pos then
+                            local vp, onScreen = cam:WorldToViewportPoint(pos)
+                            if onScreen then
+                                local vim = game:GetService("VirtualInputManager")
+                                vim:SendMouseButtonEvent(vp.X, vp.Y, 0, true, game, 1)
+                                task.wait(0.03)
+                                vim:SendMouseButtonEvent(vp.X, vp.Y, 0, false, game, 1)
+                            end
+                        end
+                        return
+                    end
+                    local absPos = btn.AbsolutePosition
+                    local absSize = btn.AbsoluteSize
+                    if absSize and absSize.X > 0 and absSize.Y > 0 then
+                        local vim = game:GetService("VirtualInputManager")
+                        local sg = btn:FindFirstAncestorOfClass("ScreenGui")
+                        local addInset = 0
+                        if sg and not sg.IgnoreGuiInset then
+                            local okInset, guiInset = pcall(function()
+                                return game:GetService("GuiService"):GetGuiInset()
+                            end)
+                            addInset = (okInset and guiInset and guiInset.Y) or 0
+                        end
+                        local cx = absPos.X + (absSize.X * 0.5)
+                        local cy = absPos.Y + (absSize.Y * 0.5) + addInset
+                        vim:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
+                        task.wait(0.03)
+                        vim:SendMouseButtonEvent(cx, cy, 0, false, game, 1)
+                        if forceVim then
+                            pcall(function()
+                                vim:SendTouchEvent(0, 0, cx, cy)
+                                task.wait(0.03)
+                                vim:SendTouchEvent(0, 2, cx, cy)
+                            end)
+                        end
+                    end
+                end)
+            end
             return true
+        end
+
+        local function ClickDialogueBtn(btn)
+            return FireBtnSignals(btn, false, false)
+        end
+
+        local function ActivatePromptButton(btn)
+            return FireBtnSignals(btn, true, true)
         end
 
         local function ReadGuiText(obj)
@@ -5612,39 +5962,8 @@ function sigmahub()
             return table.concat(chunks, " ")
         end
 
-        local function TriggerPromptObj(prompt)
-            if not prompt or not prompt:IsA("ProximityPrompt") then
-                return false
-            end
-            pcall(function()
-                prompt.Enabled = true
-                prompt.HoldDuration = 0
-                prompt.RequiresLineOfSight = false
-                if (prompt.MaxActivationDistance or 0) < 25 then
-                    prompt.MaxActivationDistance = 25
-                end
-            end)
-            local fired = false
-            if typeof(fireproximityprompt) == "function" then
-                local okSingle = pcall(fireproximityprompt, prompt)
-                if okSingle then
-                    fired = true
-                else
-                    local okZero = pcall(fireproximityprompt, prompt, 0)
-                    fired = okZero or fired
-                end
-            end
-            pcall(function()
-                prompt:InputHoldBegin()
-                task.wait(0.15)
-                prompt:InputHoldEnd()
-                fired = true
-            end)
-            return fired
-        end
-
         local function CloseDialogueIfOpen(dlg)
-            if not (dlg and dlg.Visible) then
+            if not IsDialogueOpen(dlg) then
                 return
             end
             local cancelBtn = dlg:FindFirstChild("Cancel", true)
@@ -5673,8 +5992,8 @@ function sigmahub()
             end
         end
 
-        local function GetMadScientistDialogueChoice(dlg)
-            if not (dlg and dlg.Visible) then
+        local function GetMadScientistDialogueChoice(dlg, isTurnIn)
+            if not IsDialogueOpen(dlg) then
                 return nil
             end
             local candidateBtns = {}
@@ -5693,7 +6012,9 @@ function sigmahub()
                 end
             end
 
-            local chosenBtn = nil
+            local questBtn = nil
+            local generalBtn = nil
+            local shopBtn = nil
             local fallbackBtn = nil
             for _, btn in ipairs(candidateBtns) do
                 local bName = tostring(btn.Name or ""):lower()
@@ -5720,32 +6041,60 @@ function sigmahub()
                     or bText == "no"
                     or bText == "không"
                 if not isNegative then
-                    if
-                        string.find(bText, "get", 1, true)
+                    local isQuestChoice = string.find(bText, "bolt", 1, true)
+                        or string.find(bText, "storm", 1, true)
+                        or string.find(bText, "cloud", 1, true)
                         or string.find(bText, "give", 1, true)
-                        or string.find(bText, "bolt", 1, true)
+                        or string.find(bText, "deliver", 1, true)
+                        or string.find(bText, "hand", 1, true)
+                        or string.find(bText, "turn in", 1, true)
+                        or string.find(bText, "submit", 1, true)
+                        or string.find(bText, "complete", 1, true)
+                        or string.find(bText, "claim", 1, true)
+                        or string.find(bText, "finish", 1, true)
+                        or string.find(bText, "quest", 1, true)
+                        or string.find(bText, "here", 1, true)
+                        or string.find(bText, "found", 1, true)
+                        or string.find(bText, "brought", 1, true)
+                        or string.find(bText, "i have", 1, true)
+                        or string.find(bText, "tia sét", 1, true)
+                        or string.find(bText, "đám mây", 1, true)
+                        or string.find(bText, "trao", 1, true)
+                        or string.find(bText, "trả", 1, true)
+                        or string.find(bText, "giao", 1, true)
+                        or string.find(bText, "nộp", 1, true)
+                        or string.find(bText, "đưa", 1, true)
+                        or string.find(bText, "hoàn thành", 1, true)
+                        or string.find(bText, "nhận thưởng", 1, true)
+                        or string.find(bText, "nhiệm vụ", 1, true)
+                        or string.find(bText, "tôi có", 1, true)
+                        or string.find(bText, "tìm thấy", 1, true)
+                        or string.find(bText, "mang", 1, true)
+                        or string.find(bText, "đây", 1, true)
+                    local isShopBtn = string.find(bText, "500,000", 1, true)
+                        or string.find(bText, "500.000", 1, true)
+                        or string.find(bText, "$500", 1, true)
+                        or string.find(bText, "buy", 1, true)
+                        or string.find(bText, "purchase", 1, true)
+                        or string.find(bText, "mua", 1, true)
+                    local isGeneralChoice = string.find(bText, "get", 1, true)
                         or string.find(bText, "yes", 1, true)
                         or string.find(bText, "sure", 1, true)
                         or string.find(bText, "accept", 1, true)
                         or string.find(bText, "talk", 1, true)
-                        or string.find(bText, "quest", 1, true)
                         or string.find(bText, "next", 1, true)
                         or string.find(bText, "continue", 1, true)
                         or string.find(bText, "okay", 1, true)
                         or bText == "ok"
                         or string.find(bText, "start", 1, true)
-                        or string.find(bText, "here", 1, true)
                         or string.find(bText, "learn", 1, true)
                         or string.find(bText, "electro", 1, true)
                         or string.find(bText, "help", 1, true)
                         or string.find(bText, "nhận", 1, true)
-                        or string.find(bText, "trả", 1, true)
                         or string.find(bText, "đồng ý", 1, true)
                         or string.find(bText, "chấp nhận", 1, true)
                         or string.find(bText, "tiếp", 1, true)
-                        or string.find(bText, "đưa", 1, true)
                         or string.find(bText, "tìm", 1, true)
-                        or string.find(bText, "tia sét", 1, true)
                         or string.find(bText, "được", 1, true)
                         or bText == "có"
                         or string.find(bText, "vâng", 1, true)
@@ -5753,37 +6102,122 @@ function sigmahub()
                         or string.find(bText, "xác nhận", 1, true)
                         or string.find(bText, "bắt đầu", 1, true)
                         or string.find(bText, "nói", 1, true)
+                        or string.find(bText, "trò chuyện", 1, true)
                         or string.find(bText, "học", 1, true)
                         or string.find(bText, "điện", 1, true)
                         or string.find(bText, "giúp", 1, true)
-                    then
-                        chosenBtn = btn
-                        break
+                    if isQuestChoice then
+                        questBtn = questBtn or btn
+                    elseif isShopBtn then
+                        shopBtn = shopBtn or btn
+                    elseif isGeneralChoice then
+                        generalBtn = generalBtn or btn
                     elseif not fallbackBtn then
                         fallbackBtn = btn
                     end
                 end
             end
-            return chosenBtn or fallbackBtn
+            if isTurnIn then
+                return questBtn or generalBtn or fallbackBtn
+            end
+            return questBtn or generalBtn or fallbackBtn or shopBtn
         end
 
-        local function FindVisibleDialogueGui()
+        local function FindVisibleDialogueGui(knownVisibleSet)
             local pg = LocalPlayer and LocalPlayer:FindFirstChild("PlayerGui")
-            local mainGui = pg and pg:FindFirstChild("Main")
+            if not pg then
+                return nil
+            end
+            local mainGui = pg:FindFirstChild("Main")
             local dlg = mainGui and mainGui:FindFirstChild("Dialogue")
-            if dlg and dlg.Visible then
+            if dlg and IsDialogueOpen(dlg) then
                 return dlg
             end
-            if pg then
-                local alt = pg:FindFirstChild("Dialogue", true)
-                if alt and alt:IsA("GuiObject") and alt.Visible then
-                    return alt
+            for _, desc in ipairs(pg:GetDescendants()) do
+                if desc:IsA("GuiObject") or desc:IsA("ScreenGui") then
+                    local nm = string.lower(tostring(desc.Name or ""))
+                    if (string.find(nm, "dialogue", 1, true) or nm == "talk" or nm == "npc_dialogue") and IsDialogueOpen(desc) then
+                        return desc
+                    end
                 end
             end
-            return dlg
+            if knownVisibleSet then
+                for _, desc in ipairs(pg:GetDescendants()) do
+                    if (desc:IsA("GuiObject") or desc:IsA("ScreenGui")) and not knownVisibleSet[desc] and IsDialogueOpen(desc) then
+                        local fullNm = string.lower(desc:GetFullName())
+                        if not string.find(fullNm, "nataov", 1, true) and not string.find(fullNm, "proxylib", 1, true) and not string.find(fullNm, "notification", 1, true) then
+                            local opt1 = desc:FindFirstChild("Option1", true)
+                            local cancelBtn = desc:FindFirstChild("Cancel", true)
+                            if (opt1 and opt1:IsA("GuiButton") and IsGuiActuallyVisible(opt1, desc))
+                                or (cancelBtn and cancelBtn:IsA("GuiButton") and IsGuiActuallyVisible(cancelBtn, desc))
+                            then
+                                return desc
+                            end
+                        end
+                    end
+                end
+            end
+            return nil
         end
 
-        local function TriggerNearbyNpcInteractUI(wsNpc, npcCf)
+        local function TriggerPromptObj(prompt, knownVisibleSet)
+            if not prompt or not prompt:IsA("ProximityPrompt") then
+                return false
+            end
+            pcall(function()
+                prompt.Enabled = true
+                prompt.HoldDuration = 0
+                prompt.RequiresLineOfSight = false
+                prompt.ClickablePrompt = true
+                if (prompt.MaxActivationDistance or 0) < 25 then
+                    prompt.MaxActivationDistance = 25
+                end
+            end)
+            if typeof(fireproximityprompt) == "function" then
+                pcall(fireproximityprompt, prompt)
+                task.wait(0.08)
+                if FindVisibleDialogueGui(knownVisibleSet) then
+                    return true
+                end
+                pcall(fireproximityprompt, prompt, 0)
+                pcall(fireproximityprompt, prompt, 1)
+                task.wait(0.08)
+                if FindVisibleDialogueGui(knownVisibleSet) then
+                    return true
+                end
+            end
+            if typeof(firesignal) == "function" then
+                pcall(function()
+                    firesignal(prompt.Triggered, LocalPlayer)
+                end)
+                task.wait(0.08)
+                if FindVisibleDialogueGui(knownVisibleSet) then
+                    return true
+                end
+            end
+            pcall(function()
+                prompt:InputHoldBegin()
+                task.wait(0.18)
+                prompt:InputHoldEnd()
+            end)
+            return true
+        end
+
+        local function TapScreenPoint(cx, cy)
+            pcall(function()
+                local vim = game:GetService("VirtualInputManager")
+                vim:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
+                task.wait(0.04)
+                vim:SendMouseButtonEvent(cx, cy, 0, false, game, 1)
+                pcall(function()
+                    vim:SendTouchEvent(0, 0, cx, cy)
+                    task.wait(0.04)
+                    vim:SendTouchEvent(0, 2, cx, cy)
+                end)
+            end)
+        end
+
+        local function TriggerNearbyNpcInteractUI(wsNpc, npcCf, knownVisibleSet)
             local myChar = LocalPlayer and LocalPlayer.Character
             local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
 
@@ -5793,20 +6227,23 @@ function sigmahub()
                 end
                 for _, desc in ipairs(container:GetDescendants()) do
                     if desc:IsA("ProximityPrompt") then
-                        TriggerPromptObj(desc)
+                        TriggerPromptObj(desc, knownVisibleSet)
+                        if FindVisibleDialogueGui(knownVisibleSet) then return end
                     elseif desc:IsA("ClickDetector") then
                         pcall(fireclickdetector, desc)
+                        pcall(fireclickdetector, desc, 0)
                     elseif desc:IsA("TouchTransmitter") and myHrp and desc.Parent and desc.Parent:IsA("BasePart") and typeof(firetouchinterest) == "function" then
                         pcall(firetouchinterest, myHrp, desc.Parent, 0)
                         pcall(firetouchinterest, myHrp, desc.Parent, 1)
                     elseif desc:IsA("GuiButton") and IsGuiActuallyVisible(desc) then
-                        ClickDialogueBtn(desc)
+                        ActivatePromptButton(desc)
                     end
                 end
             end
 
             if wsNpc then
                 handleContainer(wsNpc)
+                if FindVisibleDialogueGui(knownVisibleSet) then return end
             end
             local wsNpcs = workspace:FindFirstChild("NPCs")
             if wsNpcs and npcCf then
@@ -5817,6 +6254,7 @@ function sigmahub()
                         end)
                         if okP and piv and (piv.Position - npcCf.Position).Magnitude <= 25 then
                             handleContainer(npcModel)
+                            if FindVisibleDialogueGui(knownVisibleSet) then return end
                         end
                     end
                 end
@@ -5827,9 +6265,11 @@ function sigmahub()
                     for _, part in ipairs(nearbyParts) do
                         for _, desc in ipairs(part:GetDescendants()) do
                             if desc:IsA("ProximityPrompt") then
-                                TriggerPromptObj(desc)
+                                TriggerPromptObj(desc, knownVisibleSet)
+                                if FindVisibleDialogueGui(knownVisibleSet) then return end
                             elseif desc:IsA("ClickDetector") then
                                 pcall(fireclickdetector, desc)
+                                pcall(fireclickdetector, desc, 0)
                             elseif desc:IsA("TouchTransmitter") and myHrp and typeof(firetouchinterest) == "function" then
                                 pcall(firetouchinterest, myHrp, part, 0)
                                 pcall(firetouchinterest, myHrp, part, 1)
@@ -5837,6 +6277,7 @@ function sigmahub()
                         end
                     end
                 end)
+                if FindVisibleDialogueGui(knownVisibleSet) then return end
             end
 
             local function scanInteractGui(rootGui, onlyPromptOrMatch)
@@ -5844,8 +6285,11 @@ function sigmahub()
                     return
                 end
                 for _, desc in ipairs(rootGui:GetDescendants()) do
+                    if FindVisibleDialogueGui(knownVisibleSet) then
+                        return
+                    end
                     if desc:IsA("ProximityPrompt") then
-                        TriggerPromptObj(desc)
+                        TriggerPromptObj(desc, knownVisibleSet)
                     elseif desc:IsA("BillboardGui") and desc.Enabled and npcCf then
                         local adornee = desc.Adornee
                         local isNearNpc = false
@@ -5861,7 +6305,7 @@ function sigmahub()
                         if isNearNpc then
                             for _, sub in ipairs(desc:GetDescendants()) do
                                 if sub:IsA("GuiButton") and IsGuiActuallyVisible(sub, desc) then
-                                    ClickDialogueBtn(sub)
+                                    ActivatePromptButton(sub)
                                 end
                             end
                         end
@@ -5884,9 +6328,10 @@ function sigmahub()
                             end
                         end
                         if shouldClick then
-                            ClickDialogueBtn(desc)
+                            ActivatePromptButton(desc)
                         end
-                    elseif onlyPromptOrMatch and desc:IsA("TextLabel") and IsGuiActuallyVisible(desc) then
+                    end
+                    if onlyPromptOrMatch and desc:IsA("TextLabel") and IsGuiActuallyVisible(desc) then
                         local txt = tostring(desc.Text or ""):lower()
                         if
                             string.find(txt, "tương tác", 1, true)
@@ -5896,12 +6341,33 @@ function sigmahub()
                         then
                             local ancBtn = desc:FindFirstAncestorWhichIsA("GuiButton")
                             if ancBtn and IsGuiActuallyVisible(ancBtn) then
-                                ClickDialogueBtn(ancBtn)
-                            elseif desc.Parent then
-                                for _, sib in ipairs(desc.Parent:GetChildren()) do
-                                    if sib:IsA("GuiButton") and IsGuiActuallyVisible(sib) then
-                                        ClickDialogueBtn(sib)
+                                ActivatePromptButton(ancBtn)
+                            else
+                                local clickedSib = false
+                                if desc.Parent then
+                                    for _, sib in ipairs(desc.Parent:GetChildren()) do
+                                        if sib:IsA("GuiButton") and IsGuiActuallyVisible(sib) then
+                                            ActivatePromptButton(sib)
+                                            clickedSib = true
+                                        end
                                     end
+                                end
+                                if not clickedSib and not desc:FindFirstAncestorOfClass("BillboardGui") then
+                                    pcall(function()
+                                        local absPos = desc.AbsolutePosition
+                                        local absSize = desc.AbsoluteSize
+                                        if absSize and absSize.X > 0 and absSize.Y > 0 then
+                                            local sg = desc:FindFirstAncestorOfClass("ScreenGui")
+                                            local addInset = 0
+                                            if sg and not sg.IgnoreGuiInset then
+                                                local okInset, guiInset = pcall(function()
+                                                    return game:GetService("GuiService"):GetGuiInset()
+                                                end)
+                                                addInset = (okInset and guiInset and guiInset.Y) or 0
+                                            end
+                                            TapScreenPoint(absPos.X + (absSize.X * 0.5), absPos.Y + (absSize.Y * 0.5) + addInset)
+                                        end
+                                    end)
                                 end
                             end
                         end
@@ -5916,16 +6382,223 @@ function sigmahub()
                     scanInteractGui(pg, true)
                 end
             end)
+            if FindVisibleDialogueGui(knownVisibleSet) then return end
             pcall(function()
                 local cg = game:GetService("CoreGui")
                 scanInteractGui(cg and cg:FindFirstChild("ProximityPrompts"), false)
             end)
+            if FindVisibleDialogueGui(knownVisibleSet) then return end
             pcall(function()
                 scanInteractGui(workspace.CurrentCamera, true)
             end)
+            if FindVisibleDialogueGui(knownVisibleSet) then return end
+
+            -- Fallback cuối cho Mobile / Custom NPC Ring: nhấn trực tiếp lên vị trí NPC trên màn hình
+            pcall(function()
+                local cam = workspace.CurrentCamera
+                local targetPart = wsNpc and (wsNpc:FindFirstChild("UpperTorso") or wsNpc:FindFirstChild("Torso") or wsNpc:FindFirstChild("HumanoidRootPart") or wsNpc:FindFirstChild("Head"))
+                local worldPos = (targetPart and targetPart.Position) or (npcCf and (npcCf.Position + Vector3.new(0, 1.5, 0)))
+                if cam and worldPos then
+                    local vp, onScreen = cam:WorldToViewportPoint(worldPos)
+                    local vpSize = cam.ViewportSize
+                    if onScreen and vp.X > 40 and vp.X < (vpSize.X - 40) and vp.Y > 75 and vp.Y < (vpSize.Y - 75) then
+                        TapScreenPoint(vp.X, vp.Y)
+                    end
+                end
+            end)
         end
 
-        local function InteractWithMadScientist(taskTitle)
+        local function HasMadScientistQuestStar(wsNpc, npcCf)
+            if not wsNpc then
+                return false
+            end
+            local head = wsNpc:FindFirstChild("Head")
+            local hrpNpc = wsNpc:FindFirstChild("HumanoidRootPart")
+            local headPos = (head and head.Position) or (hrpNpc and (hrpNpc.Position + Vector3.new(0, 2, 0))) or (npcCf and npcCf.Position)
+
+            local function isStarName(nm)
+                local low = tostring(nm or ""):lower()
+                if low == "" then
+                    return false
+                end
+                if
+                    string.find(low, "nametag", 1, true)
+                    or string.find(low, "overhead", 1, true)
+                    or string.find(low, "proximity", 1, true)
+                then
+                    return false
+                end
+                return string.find(low, "star", 1, true)
+                    or string.find(low, "ngoi", 1, true)
+                    or string.find(low, "ngôi sao", 1, true)
+                    or string.find(low, "quest", 1, true)
+                    or string.find(low, "bonus", 1, true)
+                    or string.find(low, "indicator", 1, true)
+                    or string.find(low, "marker", 1, true)
+                    or string.find(low, "exclamation", 1, true)
+                    or string.find(low, "objective", 1, true)
+                    or string.find(low, "mission", 1, true)
+                    or string.find(low, "alert", 1, true)
+            end
+
+            local function hasStarSymbolText(txt)
+                local s = tostring(txt or "")
+                return string.find(s, "★", 1, true)
+                    or string.find(s, "☆", 1, true)
+                    or string.find(s, "⭐", 1, true)
+                    or string.find(s, "✦", 1, true)
+                    or string.find(s, "✧", 1, true)
+                    or string.find(s, "✵", 1, true)
+                    or string.find(s, "✶", 1, true)
+                    or string.find(s, "✷", 1, true)
+                    or string.find(s, "✸", 1, true)
+                    or string.find(s, "✹", 1, true)
+                    or string.find(s, "!", 1, true)
+                    or string.find(s, "?", 1, true)
+                    or s == "*"
+            end
+
+            local function isIgnoredUiBackplate(nm)
+                local low = tostring(nm or ""):lower()
+                return string.find(low, "background", 1, true)
+                    or low == "bg"
+                    or string.find(low, "shadow", 1, true)
+                    or string.find(low, "border", 1, true)
+                    or string.find(low, "health", 1, true)
+                    or low == "hp"
+            end
+
+            local function billboardHasStar(bb)
+                if not bb or not bb:IsA("BillboardGui") or not bb.Enabled then
+                    return false
+                end
+                local fullName = bb:GetFullName():lower()
+                if string.find(fullName, "proximityprompt", 1, true) then
+                    return false
+                end
+                local bbTextLow = ReadGuiText(bb):lower()
+                if
+                    string.find(bbTextLow, "tương tác", 1, true)
+                    or string.find(bbTextLow, "interact", 1, true)
+                    or bbTextLow == "talk"
+                    or bbTextLow == "nói chuyện"
+                    or bbTextLow == "trò chuyện"
+                then
+                    return false
+                end
+                local isNameplateBb = string.find(bbTextLow, "mad scientist", 1, true)
+                    or string.find(bbTextLow, "fighting", 1, true)
+                    or string.find(bbTextLow, "teacher", 1, true)
+                    or string.find(bbTextLow, "electro", 1, true)
+                for _, desc in ipairs(bb:GetDescendants()) do
+                    if desc:IsA("TextLabel") and IsGuiActuallyVisible(desc, bb) then
+                        if hasStarSymbolText(desc.Text) or isStarName(desc.Name) then
+                            return true
+                        end
+                    elseif (desc:IsA("ImageLabel") or desc:IsA("ImageButton")) and IsGuiActuallyVisible(desc, bb) then
+                        local img = tostring(desc.Image or "")
+                        if img ~= "" and (desc.ImageTransparency or 0) < 0.9 and not isIgnoredUiBackplate(desc.Name) then
+                            if not isNameplateBb or isStarName(desc.Name) or isStarName(bb.Name) then
+                                return true
+                            end
+                        end
+                    end
+                end
+                if isStarName(bb.Name) then
+                    for _, desc in ipairs(bb:GetDescendants()) do
+                        if desc:IsA("GuiObject") and IsGuiActuallyVisible(desc, bb) then
+                            return true
+                        end
+                    end
+                end
+                return false
+            end
+
+            for _, desc in ipairs(wsNpc:GetDescendants()) do
+                if desc:IsA("BillboardGui") and billboardHasStar(desc) then
+                    return true
+                elseif isStarName(desc.Name) then
+                    if desc:IsA("BasePart") and (desc.Transparency or 0) < 0.95 then
+                        return true
+                    elseif (desc:IsA("Decal") or desc:IsA("Texture")) and (desc.Transparency or 0) < 0.95 then
+                        return true
+                    elseif desc:IsA("ParticleEmitter") and desc.Enabled then
+                        return true
+                    end
+                end
+            end
+
+            local function scanBillboardContainer(container)
+                if not container then
+                    return false
+                end
+                for _, desc in ipairs(container:GetDescendants()) do
+                    if desc:IsA("BillboardGui") and desc.Enabled then
+                        local adornee = desc.Adornee
+                        local attachedToNpc = false
+                        if adornee then
+                            if adornee == wsNpc or adornee:IsDescendantOf(wsNpc) then
+                                attachedToNpc = true
+                            elseif headPos then
+                                if adornee:IsA("BasePart") and (adornee.Position - headPos).Magnitude <= 12 then
+                                    attachedToNpc = true
+                                elseif adornee:IsA("Attachment") and (adornee.WorldPosition - headPos).Magnitude <= 12 then
+                                    attachedToNpc = true
+                                end
+                            end
+                        end
+                        if attachedToNpc and billboardHasStar(desc) then
+                            return true
+                        end
+                    end
+                end
+                return false
+            end
+
+            local okPg, foundPg = pcall(function()
+                return scanBillboardContainer(LocalPlayer and LocalPlayer:FindFirstChild("PlayerGui"))
+            end)
+            if okPg and foundPg then
+                return true
+            end
+            local okCam, foundCam = pcall(function()
+                return scanBillboardContainer(workspace.CurrentCamera)
+            end)
+            if okCam and foundCam then
+                return true
+            end
+            local okCg, foundCg = pcall(function()
+                return scanBillboardContainer(game:GetService("CoreGui"))
+            end)
+            if okCg and foundCg then
+                return true
+            end
+            if headPos then
+                local okWs, foundWs = pcall(function()
+                    for _, part in ipairs(workspace:GetPartBoundsInRadius(headPos + Vector3.new(0, 3, 0), 10)) do
+                        if not part:IsDescendantOf(wsNpc) then
+                            if isStarName(part.Name) and (part.Transparency or 0) < 0.95 then
+                                return true
+                            end
+                            local cur = part
+                            while cur and cur ~= workspace do
+                                if isStarName(cur.Name) then
+                                    return true
+                                end
+                                cur = cur.Parent
+                            end
+                        end
+                    end
+                    return false
+                end)
+                if okWs and foundWs then
+                    return true
+                end
+            end
+            return false
+        end
+
+        local function InteractWithMadScientist(taskTitle, isTurnIn)
             local function findWsMadScientist()
                 local wsNpcs = workspace:FindFirstChild("NPCs")
                 if wsNpcs then
@@ -6076,37 +6749,76 @@ function sigmahub()
                 end
             end)
 
-            local okAccept, acceptRes = pcall(function()
-                return Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("AcceptElectroQuest")
-            end)
-            local qStateAfterRemote = FetchElectroQuestState()
-            if qStateAfterRemote == 5 then
+            -- Nếu trên đầu Mad Scientist không còn ngôi sao nhiệm vụ và server không còn nhiệm vụ đang làm -> đã xong
+            task.wait(0.4)
+            local hasStarNow = HasMadScientistQuestStar(finalWsNpc, finalNpcCf)
+            if not hasStarNow then
+                task.wait(0.25)
+                hasStarNow = HasMadScientistQuestStar(finalWsNpc, finalNpcCf)
+            end
+            local preQuestState = FetchElectroQuestState()
+            if preQuestState == 5 then
                 return "already_or_turned_in"
-            elseif qStateAfterRemote == 1 or qStateAfterRemote == 2 or qStateAfterRemote == 3 or qStateAfterRemote == 4 then
-                return "interacted"
+            end
+            local isQuestActive = (preQuestState == 1 or preQuestState == 2 or preQuestState == 3 or preQuestState == 4)
+            if not hasStarNow and not isQuestActive then
+                return "already_or_turned_in"
             end
 
-            local dlg = FindVisibleDialogueGui()
+            local interactedAny = false
+            if not isTurnIn then
+                local okAccept, acceptRes = pcall(function()
+                    return Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("AcceptElectroQuest")
+                end)
+                if okAccept and acceptRes ~= nil and acceptRes ~= false then
+                    interactedAny = true
+                end
+                local qStateAfterRemote = FetchElectroQuestState()
+                if qStateAfterRemote == 5 then
+                    return "already_or_turned_in"
+                elseif qStateAfterRemote == 1 or qStateAfterRemote == 2 or qStateAfterRemote == 3 or qStateAfterRemote == 4 then
+                    return "interacted"
+                end
+            end
+
+            local knownVisibleSet = {}
+            pcall(function()
+                local pg = LocalPlayer and LocalPlayer:FindFirstChild("PlayerGui")
+                if pg then
+                    for _, desc in ipairs(pg:GetDescendants()) do
+                        if (desc:IsA("GuiObject") or desc:IsA("ScreenGui")) and IsGuiActuallyVisible(desc) then
+                            knownVisibleSet[desc] = true
+                        end
+                    end
+                end
+            end)
+
+            local dlg = FindVisibleDialogueGui(knownVisibleSet)
 
             for tryOpen = 1, 3 do
-                if dlg and dlg.Visible then
+                if IsDialogueOpen(dlg) then
                     break
                 end
+                SetTask("SubTask", "Mad Scientist | Mở Tương tác (Lần " .. tryOpen .. "/3, State=" .. tostring(preQuestState) .. ")")
                 local wsNpc = findWsMadScientist()
                 local npcCf = GetMeleeNpcCFrame("Mad Scientist")
-                TriggerNearbyNpcInteractUI(wsNpc, npcCf)
-                pcall(function()
-                    SendKey(Enum.KeyCode.E, 0.12)
-                end)
+                TriggerNearbyNpcInteractUI(wsNpc, npcCf, knownVisibleSet)
+                task.wait(0.25)
+                dlg = FindVisibleDialogueGui(knownVisibleSet)
+                if not IsDialogueOpen(dlg) then
+                    pcall(function()
+                        SendKey(Enum.KeyCode.E, 0.15)
+                    end)
+                end
 
                 for _ = 1, 15 do
-                    dlg = FindVisibleDialogueGui()
-                    if dlg and dlg.Visible then
+                    dlg = FindVisibleDialogueGui(knownVisibleSet)
+                    if IsDialogueOpen(dlg) then
                         break
                     end
                     task.wait(0.1)
                 end
-                if dlg and dlg.Visible then
+                if IsDialogueOpen(dlg) then
                     break
                 end
                 if tryOpen < 3 then
@@ -6114,32 +6826,54 @@ function sigmahub()
                 end
             end
 
-            local interactedAny = (okAccept and acceptRes ~= nil and acceptRes ~= false)
+            if not IsDialogueOpen(dlg) then
+                SetTask("SubTask", "Mad Scientist | Chưa mở được hội thoại Tương tác (State=" .. tostring(preQuestState) .. ")")
+            else
+                SetTask("SubTask", "Mad Scientist | Đã mở hội thoại (" .. tostring(dlg.Name) .. ")")
+            end
+
             for _ = 1, 12 do
-                if not (dlg and dlg.Visible) then
+                if not IsDialogueOpen(dlg) then
                     break
                 end
 
                 local btnToClick = nil
                 local doneDetected = false
                 for _ = 1, 22 do
-                    if not (dlg and dlg.Visible) then
+                    if not IsDialogueOpen(dlg) then
                         break
                     end
                     local lowBody = ReadDialogueBodyText(dlg):lower()
-                    if
-                        string.find(lowBody, "already", 1, true)
-                        or string.find(lowBody, "đã hoàn thành", 1, true)
+                    local hasQuestWords = string.find(lowBody, "bolt", 1, true)
+                        or string.find(lowBody, "cloud", 1, true)
+                        or string.find(lowBody, "storm", 1, true)
+                        or string.find(lowBody, "tia sét", 1, true)
+                        or string.find(lowBody, "đám mây", 1, true)
+                        or string.find(lowBody, "mây đen", 1, true)
+                    local isShopDialogue = (
+                        string.find(lowBody, "500,000", 1, true)
+                        or string.find(lowBody, "500.000", 1, true)
+                        or string.find(lowBody, "$500", 1, true)
+                        or string.find(lowBody, "not enough money", 1, true)
+                        or string.find(lowBody, "không đủ tiền", 1, true)
+                        or string.find(lowBody, "already know", 1, true)
+                        or string.find(lowBody, "already learned", 1, true)
+                        or string.find(lowBody, "đã học", 1, true)
+                    ) and not hasQuestWords
+                    btnToClick = GetMadScientistDialogueChoice(dlg, isTurnIn)
+                    local hasTurnInDoneText = string.find(lowBody, "đã hoàn thành", 1, true)
                         or string.find(lowBody, "thank you for", 1, true)
                         or string.find(lowBody, "cảm ơn bạn đã", 1, true)
                         or string.find(lowBody, "here is your reward", 1, true)
                         or string.find(lowBody, "phần thưởng của bạn", 1, true)
                         or string.find(lowBody, "enjoy your", 1, true)
-                    then
+                    if hasTurnInDoneText or (not isTurnIn and (isShopDialogue or string.find(lowBody, "already", 1, true))) then
+                        doneDetected = true
+                        break
+                    elseif isTurnIn and isShopDialogue and not btnToClick then
                         doneDetected = true
                         break
                     end
-                    btnToClick = GetMadScientistDialogueChoice(dlg)
                     if btnToClick then
                         break
                     end
@@ -6154,9 +6888,18 @@ function sigmahub()
                     CloseDialogueIfOpen(dlg)
                     break
                 end
+                SetTask("SubTask", "Mad Scientist | Bấm nút: " .. ReadGuiText(btnToClick))
                 ClickDialogueBtn(btnToClick)
                 interactedAny = true
                 task.wait(0.6)
+                if isTurnIn and FetchElectroQuestState() == 5 then
+                    CloseDialogueIfOpen(dlg)
+                    return "already_or_turned_in"
+                end
+            end
+            if isTurnIn and FetchElectroQuestState() == 5 then
+                CloseDialogueIfOpen(dlg)
+                return "already_or_turned_in"
             end
             return interactedAny and "interacted" or "attempted"
         end
@@ -6320,7 +7063,7 @@ function sigmahub()
         -- Bước 1: Nếu đã có Tia Sét Lôi (hoặc server state = 2/3/4) -> Bay về Mad Scientist trả nhiệm vụ
         local boltItem = HasLightningBolt()
         if boltItem or questState == 2 or questState == 3 or questState == 4 then
-            local status = InteractWithMadScientist("Mad Scientist | Có Tia Sét Lôi - Bay về trả nhiệm vụ")
+            local status = InteractWithMadScientist("Mad Scientist | Có Tia Sét Lôi - Bay về trả nhiệm vụ", true)
             if status == "not_reached" then
                 ScriptStorage._madScientistReachFails = (ScriptStorage._madScientistReachFails or 0) + 1
                 if ScriptStorage._madScientistReachFails >= 2 then
@@ -6341,16 +7084,18 @@ function sigmahub()
                     Storage:Set("MadScientistQuestDone", true)
                     Storage:Save()
                 end
-                SetTask("MainTask", "Mad Scientist | Trả nhiệm vụ xong - Chuyển sang đánh quái!")
-            elseif status == "interacted" then
-                ScriptStorage._madScientistTurnInTries = (ScriptStorage._madScientistTurnInTries or 0) + 1
-                if ScriptStorage._madScientistTurnInTries >= 4 then
-                    ScriptStorage._madScientistRetryAt = os.time() + 30
-                    ScriptStorage._madScientistTurnInTries = 0
-                end
+                SetTask("MainTask", "Mad Scientist | Xong nhiệm vụ - Chuyển sang đánh quái!")
             else
                 ScriptStorage._madScientistTurnInTries = (ScriptStorage._madScientistTurnInTries or 0) + 1
-                if ScriptStorage._madScientistTurnInTries >= 4 then
+                if ScriptStorage._madScientistTurnInTries >= 2 and stateNow ~= 1 and stateNow ~= 2 and stateNow ~= 3 and stateNow ~= 4 then
+                    ScriptStorage._madScientistSessionDone = true
+                    ScriptStorage._madScientistTurnInTries = 0
+                    if Storage and Storage.Set then
+                        Storage:Set("MadScientistQuestDone", true)
+                        Storage:Save()
+                    end
+                    SetTask("MainTask", "Mad Scientist | Không còn nhiệm vụ - Bỏ qua vật phẩm dư!")
+                elseif ScriptStorage._madScientistTurnInTries >= 4 then
                     ScriptStorage._madScientistRetryAt = os.time() + 45
                     ScriptStorage._madScientistTurnInTries = 0
                 end
@@ -6360,7 +7105,7 @@ function sigmahub()
 
         -- Bước 2: Chưa nhận nhiệm vụ -> Bay tới Đảo Trời gặp Mad Scientist nhận nhiệm vụ
         if not ScriptStorage._madScientistQuestAccepted then
-            local status = InteractWithMadScientist("Mad Scientist | Bay tới Đảo Trời nhận nhiệm vụ")
+            local status = InteractWithMadScientist("Mad Scientist | Bay tới Đảo Trời nhận nhiệm vụ", false)
             if status == "not_reached" then
                 ScriptStorage._madScientistReachFails = (ScriptStorage._madScientistReachFails or 0) + 1
                 if ScriptStorage._madScientistReachFails >= 2 then
@@ -6540,6 +7285,17 @@ function sigmahub()
                                 attackRemote:FireServer(0)
                                 hitRemote:FireServer(targetPart, { { cloudObj, targetPart } })
                             end)
+                        end
+                    end
+
+                    -- Nghỉ ngắn chờ server trả Tia Sét Lôi để tránh đánh nhầm sang đám mây thứ 2
+                    local postHitUntil = os.clock() + 0.75
+                    while os.clock() < postHitUntil and getgenv().AutoKaitun and not _G.Stop do
+                        task.wait(0.15)
+                        pcall(RefreshInventory)
+                        if HasLightningBolt() then
+                            TweenController.Reset()
+                            return
                         end
                     end
                 end
@@ -7226,7 +7982,8 @@ function sigmahub()
             and Config.Items.SoulGuitar
             and not hasSkullGuitarForBones
             and playerLevel >= 2300
-        local shouldFarmBones = playerLevel >= 2025
+        local shouldFarmBones = SeaIndex == 3
+            and playerLevel >= 2025
             and (needsExpBones or needsFireEssenceBones or needsSoulGuitarBones or ScriptStorage.NeedSoulReaperForCDK == true)
             and (ScriptStorage.Backpack.Bones and ScriptStorage.Backpack.Bones.Count or 0) < 500
 
@@ -7348,6 +8105,15 @@ function sigmahub()
             LastActiveQuestTime = LastActiveQuestTime or 0
             LastKnownTargetName = LastKnownTargetName or nil
             local claimedQuestMob = GetCurrentClaimQuest()
+            if claimedQuestMob and QuestManager.IsQuestMobValidForCurrentSea and not QuestManager:IsQuestMobValidForCurrentSea(claimedQuestMob) then
+                DebugLog("Abandoning wrong-sea quest:", claimedQuestMob, "SeaIndex:", SeaIndex)
+                pcall(QuestManager.AbandonQuest)
+                task.wait(0.2)
+                claimedQuestMob = nil
+                LastKnownTargetName = nil
+                QuestMissingSince = nil
+                ScriptStorage._lastActiveQuestMob = nil
+            end
             local targetName
             if claimedQuestMob then
                 targetName = QuestManager:ResolveActiveTarget(claimedQuestMob)
@@ -7420,14 +8186,9 @@ function sigmahub()
             return
         end
         local targetName = tostring(toolName)
-        for _, item in ipairs(char:GetChildren()) do
-            if
-                item:IsA("Tool")
-                and item.Name ~= "Tool"
-                and (item.Name == targetName or item.ToolTip == toolName)
-            then
-                return
-            end
+        local activeTool = char:FindFirstChildOfClass("Tool")
+        if activeTool and activeTool.Name ~= "Tool" and (activeTool.Name == targetName or activeTool.ToolTip == toolName) then
+            return
         end
         local bp = LocalPlayer:FindFirstChild("Backpack")
         if not bp then
@@ -7481,7 +8242,17 @@ function sigmahub()
             return
         end
         local step
-        local progress = Remotes.CommF_:InvokeServer("ProQuestProgress")
+        local nowSec = os.time()
+        if type(ScriptStorage._saberProgCache) ~= "table" or not ScriptStorage._saberProgAt or (nowSec - ScriptStorage._saberProgAt) >= 3 then
+            local okP, resP = pcall(function()
+                return Remotes.CommF_:InvokeServer("ProQuestProgress")
+            end)
+            ScriptStorage._saberProgAt = nowSec
+            if okP and type(resP) == "table" then
+                ScriptStorage._saberProgCache = resP
+            end
+        end
+        local progress = ScriptStorage._saberProgCache
         if type(progress) ~= "table" then
             return
         end
@@ -7521,15 +8292,23 @@ function sigmahub()
     end)
     FunctionsHandler.Saber:RegisterMethod("GetQuestplates", function()
         local cachedPlates = FunctionsHandler.Saber:Get("QuestplatesCache")
-        if cachedPlates then
+        if cachedPlates and #cachedPlates > 0 then
             return cachedPlates
         end
-        local jungleMap = Services.Workspace.Map.Jungle
+        local wsMap = Services.Workspace and Services.Workspace:FindFirstChild("Map")
+        local jungleMap = wsMap and wsMap:FindFirstChild("Jungle")
+        local questPlatesFolder = jungleMap and jungleMap:FindFirstChild("QuestPlates")
         local plates = {}
-        table.foreach(jungleMap.QuestPlates:GetChildren(), function(_, child)
-            _ = child:FindFirstChild("Button") and table.insert(plates, child)
-        end)
-        FunctionsHandler.Saber:Get("QuestplatesCache", plates)
+        if questPlatesFolder then
+            for _, child in ipairs(questPlatesFolder:GetChildren()) do
+                if child:FindFirstChild("Button") then
+                    table.insert(plates, child)
+                end
+            end
+        end
+        if #plates > 0 then
+            FunctionsHandler.Saber:Set("QuestplatesCache", plates)
+        end
         return plates
     end)
     FunctionsHandler.Saber:RegisterMethod("Start", function()
@@ -7566,7 +8345,10 @@ function sigmahub()
                 if ScriptStorage.Tools.Cup then
                     FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call("Cup")
                     task.wait(1)
-                    Remotes.CommF_:InvokeServer("ProQuestProgress", "FillCup", LocalPlayer.Character.Cup)
+                    local cupTool = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Cup")
+                    if cupTool then
+                        Remotes.CommF_:InvokeServer("ProQuestProgress", "FillCup", cupTool)
+                    end
                 end
                 Remotes.CommF_:InvokeServer("ProQuestProgress", "SickMan")
             elseif step == 4 then
@@ -7884,9 +8666,12 @@ function sigmahub()
                 end)
                 if okProbe and typeof(probeRes) == "string" then
                     if meleeName == "Sharkman Karate" then
+                        hasSharkmanKaratePrereq = true
+                        local hasWaterKeyNow = (ScriptStorage.Tools and ScriptStorage.Tools["Water Key"] ~= nil)
+                            or (typeof(CheckItem) == "function" and CheckItem("Water Key"))
                         if
                             SeaIndex == 3
-                            and not ScriptStorage.Tools["Water Key"]
+                            and not hasWaterKeyNow
                             and (ScriptStorage.Melees["Fishman Karate"] or 0) >= 400
                             and not (typeof(IsInActiveRaid) == "function" and IsInActiveRaid())
                             and not (typeof(IsFarmingMaterialOrItemInSea) == "function" and IsFarmingMaterialOrItemInSea(3))
@@ -7900,13 +8685,22 @@ function sigmahub()
                             end
                             return
                         end
-                        ScriptStorage._meleeBuyCooldown[meleeName] = os.time() + 25
-                        SetTask("SubTask", "Melee | Cần Water Key (Tide Keeper) để mở Sharkman Karate")
+                        ScriptStorage._meleeBuyCooldown[meleeName] = os.time() + 10
+                        local hopRem = (typeof(getgenv().__KaitunHopWaitRemaining) == "function" and getgenv().__KaitunHopWaitRemaining()) or 0
+                        if SeaIndex == 2 and not hasWaterKeyNow and hopRem > 0 then
+                            SetTask("SubTask", "Melee | Sharkman Karate | Chờ Hop tìm Tide Keeper (" .. tostring(hopRem) .. "s)")
+                        else
+                            SetTask("SubTask", "Melee | Cần Water Key (Tide Keeper) để mở Sharkman Karate")
+                        end
                         return
                     end
                     ScriptStorage._meleeBuyCooldown[meleeName] = os.time() + 45
                     SetTask("SubTask", "Melee | Thiếu điều kiện " .. meleeName .. " - tiếp tục farm")
                     return
+                elseif okProbe and probeRes ~= nil then
+                    if meleeName == "Sharkman Karate" then
+                        hasSharkmanKaratePrereq = false
+                    end
                 end
             end
             if meleeName == "Sharkman Karate" and typeof(FlyToMeleeNpc) == "function" and (SeaIndex == 2 or SeaIndex == 3) then
@@ -7943,7 +8737,20 @@ function sigmahub()
         if FunctionsHandler.SecondSeaPuzzle:Get("IsCompleted") then
             return
         end
-        local progress = Remotes.CommF_:InvokeServer("DressrosaQuestProgress")
+        local nowSec = os.time()
+        if type(ScriptStorage._dressrosaProgCache) ~= "table" or not ScriptStorage._dressrosaProgAt or (nowSec - ScriptStorage._dressrosaProgAt) >= 3 then
+            local okD, resD = pcall(function()
+                return Remotes.CommF_:InvokeServer("DressrosaQuestProgress")
+            end)
+            ScriptStorage._dressrosaProgAt = nowSec
+            if okD and type(resD) == "table" then
+                ScriptStorage._dressrosaProgCache = resD
+            end
+        end
+        local progress = ScriptStorage._dressrosaProgCache
+        if type(progress) ~= "table" then
+            return
+        end
         DebugLog("TalkedDetective", progress.TalkedDetective, "KilledIceBoss", progress.KilledIceBoss)
         local puzzleStep = nil
         if not progress.TalkedDetective then
@@ -7977,7 +8784,8 @@ function sigmahub()
             task.wait(1)
             Remotes.CommF_:InvokeServer("DressrosaQuestProgress", "UseKey")
             SetTask("MainTask", "Second Sea Quest | Ice Admiral | Defeating Boss")
-            local iceAdmiral = Services.Workspace.Enemies:FindFirstChild("Ice Admiral")
+            local wsEnemies = Services.Workspace and Services.Workspace:FindFirstChild("Enemies")
+            local iceAdmiral = wsEnemies and wsEnemies:FindFirstChild("Ice Admiral")
             if iceAdmiral and iceAdmiral:FindFirstChild("Humanoid") and iceAdmiral.Humanoid.Health > 0 then
                 while
                     iceAdmiral.Parent
@@ -8022,7 +8830,17 @@ function sigmahub()
         if ScriptStorage.PlayerData.Level < 850 or ScriptStorage.Backpack["Warrior Helmet"] then
             return
         end
-        local progress = Remotes.CommF_:InvokeServer("BartiloQuestProgress")
+        local nowSec = os.time()
+        if type(ScriptStorage._bartiloColosseumCache) ~= "table" or not ScriptStorage._bartiloColosseumAt or (nowSec - ScriptStorage._bartiloColosseumAt) >= 4 then
+            local okB, resB = pcall(function()
+                return Remotes.CommF_:InvokeServer("BartiloQuestProgress")
+            end)
+            ScriptStorage._bartiloColosseumAt = nowSec
+            if okB and type(resB) == "table" then
+                ScriptStorage._bartiloColosseumCache = resB
+            end
+        end
+        local progress = ScriptStorage._bartiloColosseumCache
         if type(progress) ~= "table" then
             return
         end
@@ -8100,7 +8918,8 @@ function sigmahub()
             end
         elseif step == 2 then
             SetTask("MainTask", "Bartilo Quest | Jeremy | Defeating Boss")
-            local jeremy = Services.Workspace.Enemies:FindFirstChild("Jeremy")
+            local wsEnemies = Services.Workspace and Services.Workspace:FindFirstChild("Enemies")
+            local jeremy = wsEnemies and wsEnemies:FindFirstChild("Jeremy")
             if jeremy and jeremy:FindFirstChild("Humanoid") and jeremy.Humanoid.Health > 0 then
                 ScriptStorage._jeremyMissingSince = nil
                 CombatController.Attack("Jeremy")
@@ -8149,23 +8968,27 @@ function sigmahub()
                 TweenController.Create(puzzleEntryCFrame)
             else
                 LocalPlayer = game.Players.LocalPlayer
-                LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(-1836.0, 11, 1714)
-                task.wait(0.5)
-                LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(-1850.49329, 13.1789551, 1750.89685)
-                task.wait(1)
-                LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(-1858.87305, 19.3777466, 1712.01807)
-                task.wait(1)
-                LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(-1803.94324, 16.5789185, 1750.89685)
-                task.wait(1)
-                LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(-1858.55835, 16.8604317, 1724.79541)
-                task.wait(1)
-                LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(-1869.54224, 15.987854, 1681.00659)
-                task.wait(1)
-                LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(-1800.0979, 16.4978027, 1684.52368)
-                task.wait(1)
-                LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(-1819.26343, 14.795166, 1717.90625)
-                task.wait(1)
-                LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(-1813.51843, 14.8604736, 1724.79541)
+                local puzzleCframes = {
+                    CFrame.new(-1836.0, 11, 1714),
+                    CFrame.new(-1850.49329, 13.1789551, 1750.89685),
+                    CFrame.new(-1858.87305, 19.3777466, 1712.01807),
+                    CFrame.new(-1803.94324, 16.5789185, 1750.89685),
+                    CFrame.new(-1858.55835, 16.8604317, 1724.79541),
+                    CFrame.new(-1869.54224, 15.987854, 1681.00659),
+                    CFrame.new(-1800.0979, 16.4978027, 1684.52368),
+                    CFrame.new(-1819.26343, 14.795166, 1717.90625),
+                    CFrame.new(-1813.51843, 14.8604736, 1724.79541),
+                }
+                for stepIdx, plateCf in ipairs(puzzleCframes) do
+                    local hrp = LocalPlayer and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                    if not hrp then
+                        break
+                    end
+                    hrp.CFrame = plateCf
+                    if stepIdx < #puzzleCframes then
+                        task.wait(stepIdx == 1 and 0.5 or 1)
+                    end
+                end
             end
         end
     end)
@@ -8212,13 +9035,17 @@ function sigmahub()
             CombatController.Attack("Swan Pirate")
         else
             SetTask("MainTask", "Race V2 | Completed | Idling")
-            if LocalPlayer.Character.HumanoidRootPart.CFrame.Y < 50000 then
-                TweenController.Create(LocalPlayer.Character.HumanoidRootPart.CFrame + Vector3.new(0, 50, 0))
+            local hrp = LocalPlayer and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+            if hrp and hrp.CFrame.Y < 50000 then
+                TweenController.Create(hrp.CFrame + Vector3.new(0, 50, 0))
             end
             Remotes.CommF_:InvokeServer("Alchemist", "3")
             RefreshRace()
         end
     end)
+    local HasSwordOwnedSynced
+    local FindCdkBossInstance
+    local IsPirateRaidActiveForCdk
     FunctionsHandler.BossesTask:RegisterMethod("Refresh", function()
         if typeof(IsInActiveRaid) == "function" and IsInActiveRaid() then
             return nil
@@ -8477,7 +9304,10 @@ function sigmahub()
     FunctionsHandler.SpecialBossesTask:RegisterMethod("Start", function(boss)
         if FunctionsHandler.RaidController.Methods.GetCurrentRaidIsland:Call() then
             pcall(function()
-                LocalPlayer.Character.Humanoid.Health = 0
+                local hum = LocalPlayer and LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+                if hum then
+                    hum.Health = 0
+                end
             end)
         end
         if boss then
@@ -8954,13 +9784,18 @@ function sigmahub()
         return nil
     end
     FunctionsHandler.RaidController:RegisterMethod("Refresh", function()
-        pcall(RefreshPlayerData)
-        local level = (LocalPlayer:FindFirstChild("Data") and LocalPlayer.Data:FindFirstChild("Level") and LocalPlayer.Data.Level.Value)
+        local dataFolder = LocalPlayer:FindFirstChild("Data")
+        local level = (dataFolder and dataFolder:FindFirstChild("Level") and dataFolder.Level.Value)
             or (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Level) or 0
-        local fragments = (LocalPlayer:FindFirstChild("Data") and LocalPlayer.Data:FindFirstChild("Fragments") and LocalPlayer.Data.Fragments.Value)
+        local fragments = (dataFolder and dataFolder:FindFirstChild("Fragments") and dataFolder.Fragments.Value)
             or (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Fragments) or 0
-        local beli = (LocalPlayer:FindFirstChild("Data") and LocalPlayer.Data:FindFirstChild("Beli") and LocalPlayer.Data.Beli.Value)
+        local beli = (dataFolder and dataFolder:FindFirstChild("Beli") and dataFolder.Beli.Value)
             or (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Beli) or 0
+        if ScriptStorage.PlayerData then
+            ScriptStorage.PlayerData.Level = level
+            ScriptStorage.PlayerData.Fragments = fragments
+            ScriptStorage.PlayerData.Beli = beli
+        end
 
         -- Điều kiện cơ bản: Raid mở từ Sea 2 (Level >= 1100) hoặc Sea 3
         if level < 1100 or SeaIndex == 1 then
@@ -8993,7 +9828,13 @@ function sigmahub()
         end
 
         -- 3. Thực hiện đi Raid (Hỗ trợ cả unstore trái rác trong rương lẫn mua Chip bằng 100,000 Beli)
-        local raidableFruit = FunctionsHandler.RaidController.Methods.GetRaidableFruit:Call()
+        local nowSec = os.time()
+        local raidableFruit = ScriptStorage._raidableFruitCache
+        if not ScriptStorage._raidableFruitAt or (nowSec - ScriptStorage._raidableFruitAt) >= 2 then
+            raidableFruit = FunctionsHandler.RaidController.Methods.GetRaidableFruit:Call()
+            ScriptStorage._raidableFruitCache = raidableFruit
+            ScriptStorage._raidableFruitAt = nowSec
+        end
         if raidableFruit then
             FunctionsHandler.RaidController:Set("CurrentProgressLevel", raidableFruit)
             return raidableFruit
@@ -9092,7 +9933,8 @@ function sigmahub()
 
             local islandName = (SeaIndex == 2) and "CircleIsland" or "Boat Castle"
             local function ResolveSummonButton()
-                local raidIsland = workspace.Map:FindFirstChild(islandName) or workspace:FindFirstChild(islandName)
+                local wsMap = workspace:FindFirstChild("Map")
+                local raidIsland = (wsMap and wsMap:FindFirstChild(islandName)) or workspace:FindFirstChild(islandName)
                 local raidSummon = raidIsland and raidIsland:FindFirstChild("RaidSummon2")
                 return raidSummon
                     and raidSummon:FindFirstChild("Button")
@@ -9329,8 +10171,9 @@ function sigmahub()
                         if not (getgenv().BeliChipCooldownUntil and os.time() < getgenv().BeliChipCooldownUntil) then
                             alert("Auto Raid", "Mua Chip bằng 100,000 Beli!")
                             pcall(function()
-                                if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid") then
-                                    LocalPlayer.Character.Humanoid:UnequipTools()
+                                local hum = LocalPlayer and LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+                                if hum then
+                                    hum:UnequipTools()
                                 end
                             end)
                             if FunctionsHandler.LocalPlayerController and FunctionsHandler.LocalPlayerController.Methods and FunctionsHandler.LocalPlayerController.Methods.EquipTool then
@@ -9727,6 +10570,20 @@ function sigmahub()
         if typeof(IsInActiveRaid) == "function" and IsInActiveRaid() then
             return
         end
+        local waterKeyToolNow = (ScriptStorage.Tools and ScriptStorage.Tools["Water Key"])
+            or (typeof(CheckItem) == "function" and CheckItem("Water Key"))
+        local curOrderMeleeImmediate = GetCurrentTargetMeleeInOrder and GetCurrentTargetMeleeInOrder()
+        if
+            SeaIndex == 2
+            and waterKeyToolNow
+            and not (ScriptStorage.Melees and ScriptStorage.Melees["Sharkman Karate"])
+            and not (GetMeleeTool and GetMeleeTool("Sharkman Karate"))
+            and ((ScriptStorage.Melees and (ScriptStorage.Melees["Fishman Karate"] or 0) >= 400) or curOrderMeleeImmediate == "Sharkman Karate")
+            and (ScriptStorage._waterKeyRetryAt or 0) <= os.time()
+        then
+            FunctionsHandler.UtillyItemsActivitation:Set("CurrentProgressLevel", "Water Key")
+            return "Water Key"
+        end
         if os.time() - ScriptInitTimestamp < 20 then
             return
         end
@@ -9973,6 +10830,83 @@ function sigmahub()
             FunctionsHandler.UtillyItemsActivitation:Set("CurrentProgressLevel", "Uzoth")
             return "Uzoth"
         end
+        if
+            SeaIndex == 2
+            and Config.Items.AutoFullyMelees
+            and not HasOwnedGodhuman()
+            and not (ScriptStorage.Melees and ScriptStorage.Melees["Sharkman Karate"])
+            and not (GetMeleeTool and GetMeleeTool("Sharkman Karate"))
+            and CanPurchase["Sharkman Karate"] ~= true
+            and (ScriptStorage.PlayerData.Level or 0) >= ((BossesOrderLevel and BossesOrderLevel["Tide Keeper"]) or 850)
+            and not waterKeyToolNow
+        then
+            local curOrderMeleeForTide = GetCurrentTargetMeleeInOrder and GetCurrentTargetMeleeInOrder()
+            local fishmanMastery = (ScriptStorage.Melees and ScriptStorage.Melees["Fishman Karate"]) or 0
+            local beliNow = (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Beli) or 0
+            local fragNow = (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Fragments) or 0
+            if curOrderMeleeForTide == "Sharkman Karate" and fishmanMastery >= 400 and beliNow >= 2500000 and fragNow >= 5000 then
+                local nowSec = os.time()
+                if hasSharkmanKaratePrereq == nil and (ScriptStorage._sharkmanPrereqCheckAt or 0) <= nowSec then
+                    ScriptStorage._sharkmanPrereqCheckAt = nowSec + 10
+                    local okSharkCheck, resSharkCheck = pcall(function()
+                        return Remotes.CommF_:InvokeServer("BuySharkmanKarate", true)
+                    end)
+                    if okSharkCheck and resSharkCheck ~= nil then
+                        hasSharkmanKaratePrereq = (typeof(resSharkCheck) == "string")
+                    end
+                end
+                if hasSharkmanKaratePrereq == true then
+                    local currentSettings = getgenv().SettingFarm or farmSettings
+                    local hopFindBoss = currentSettings
+                        and currentSettings["Setting Hop"]
+                        and currentSettings["Setting Hop"]["Hop Find Boss"]
+                    local wsEnemies = Services.Workspace and Services.Workspace:FindFirstChild("Enemies")
+                    local rsFolder = Services.ReplicatedStorage
+                    local function IsBossAliveAndHuntable(bossName)
+                        if ScriptStorage._bossSkipUntil and (ScriptStorage._bossSkipUntil[bossName] or 0) > nowSec then
+                            return false
+                        end
+                        local inst = (wsEnemies and wsEnemies:FindFirstChild(bossName))
+                            or (rsFolder and rsFolder:FindFirstChild(bossName))
+                        return inst ~= nil
+                            and inst:FindFirstChild("Humanoid") ~= nil
+                            and inst:FindFirstChild("HumanoidRootPart") ~= nil
+                            and inst.Humanoid.Health > 0
+                            and (inst:GetAttribute("FailureCount") or 0) < 3
+                    end
+                    local tideKeeperAlive = IsBossAliveAndHuntable("Tide Keeper")
+                    local iceAdmiralWait = (not canSkipIceAdmiral) and IsBossAliveAndHuntable("Awakened Ice Admiral")
+                    local swanWait = FunctionsHandler.Trevor:Get("IsCompleted")
+                        and not (Storage and Storage.Get and Storage:Get("SwanDefeated"))
+                        and IsBossAliveAndHuntable("Don Swan")
+                    local hasSpecialItemHold = (typeof(CheckLegendaryItems) == "function" and CheckLegendaryItems())
+                        or (ScriptStorage.Tools and (
+                            ScriptStorage.Tools["Hidden Key"]
+                            or ScriptStorage.Tools["Library Key"]
+                            or ScriptStorage.Tools["Red Key"]
+                            or ScriptStorage.Tools["Fire Essence"]
+                            or ScriptStorage.Tools["Flower 1"]
+                            or ScriptStorage.Tools["Flower 2"]
+                            or ScriptStorage.Tools["Flower 3"]
+                        ))
+                    local hasSpecialBoss = typeof(HasSea2LiveSpecialBossOpportunity) == "function"
+                        and HasSea2LiveSpecialBossOpportunity()
+                    if
+                        hopFindBoss ~= false
+                        and not tideKeeperAlive
+                        and not iceAdmiralWait
+                        and not swanWait
+                        and not hasSpecialItemHold
+                        and not hasSpecialBoss
+                        and typeof(getgenv().__KaitunCanSafeHop) == "function"
+                        and getgenv().__KaitunCanSafeHop()
+                    then
+                        FunctionsHandler.UtillyItemsActivitation:Set("CurrentProgressLevel", "HopTideKeeper")
+                        return "HopTideKeeper"
+                    end
+                end
+            end
+        end
     end)
     FunctionsHandler.UtillyItemsActivitation:RegisterMethod("Start", function()
         local currentUtilityItem = FunctionsHandler.UtillyItemsActivitation:Get("CurrentProgressLevel")
@@ -10028,7 +10962,11 @@ function sigmahub()
         elseif currentUtilityItem == "Library Key" then
             Remotes.CommF_:InvokeServer("OpenLibrary")
             pcall(function()
-                local door = Services.Workspace.Map.IceCastle.Hall.LibraryDoor:FindFirstChild("PhoeyuDoor")
+                local wsMap = Services.Workspace and Services.Workspace:FindFirstChild("Map")
+                local iceCastle = wsMap and wsMap:FindFirstChild("IceCastle")
+                local hall = iceCastle and iceCastle:FindFirstChild("Hall")
+                local libDoor = hall and hall:FindFirstChild("LibraryDoor")
+                local door = libDoor and libDoor:FindFirstChild("PhoeyuDoor")
                 if door then
                     door:Destroy()
                 end
@@ -10140,6 +11078,38 @@ function sigmahub()
             SetTask("MainTask", "Sea 3 Unlock | Don Swan | Hopping Server for Boss")
             alert("Boss Hunter", "Hopping server for Don Swan...")
             Hop("Find Don Swan")
+        elseif currentUtilityItem == "HopTideKeeper" then
+            if SeaIndex ~= 2 then
+                return
+            end
+            if
+                (ScriptStorage.Melees and ScriptStorage.Melees["Sharkman Karate"])
+                or (GetMeleeTool and GetMeleeTool("Sharkman Karate"))
+                or (ScriptStorage.Tools and ScriptStorage.Tools["Water Key"])
+                or (typeof(CheckItem) == "function" and CheckItem("Water Key"))
+            then
+                return
+            end
+            local wsEnemies = Services.Workspace:FindFirstChild("Enemies")
+            local rsFolder = Services.ReplicatedStorage
+            local wsTide = wsEnemies and wsEnemies:FindFirstChild("Tide Keeper")
+            local rsTide = rsFolder and rsFolder:FindFirstChild("Tide Keeper")
+            if (wsTide and wsTide:FindFirstChild("Humanoid") and wsTide.Humanoid.Health > 0 and (wsTide:GetAttribute("FailureCount") or 0) < 3)
+                or (rsTide and rsTide:FindFirstChild("Humanoid") and rsTide.Humanoid.Health > 0 and (rsTide:GetAttribute("FailureCount") or 0) < 3)
+            then
+                return
+            end
+            local okVerify, verifyRes = pcall(function()
+                return Remotes.CommF_:InvokeServer("BuySharkmanKarate", true)
+            end)
+            if okVerify and verifyRes ~= nil and typeof(verifyRes) ~= "string" then
+                hasSharkmanKaratePrereq = false
+                return
+            end
+            SetTask("MainTask", "Melee | Tide Keeper | Hopping Server (Water Key)")
+            SetTask("SubTask", "Melee | Sharkman Karate | Đang Hop tìm Boss Tide Keeper...")
+            alert("Boss Hunter", "Hopping server for Tide Keeper (Water Key)...")
+            Hop("Find Boss Tide Keeper (Water Key)")
         elseif currentUtilityItem == "Soul Reaper Spawner" then
             DebugLog("Use Hallow Essence")
             local wsEnemies = Services.Workspace and Services.Workspace:FindFirstChild("Enemies")
@@ -10522,7 +11492,7 @@ function sigmahub()
         ScriptStorage._lastZQuestCheckAt = 0
         FunctionsHandler.ThirdSeaPuzzle:Set("State", nil)
     end)
-    local function HasSwordOwnedSynced(swordName)
+    HasSwordOwnedSynced = function(swordName)
         if ScriptStorage.Backpack and ScriptStorage.Backpack[swordName] then
             return true
         end
@@ -11114,7 +12084,16 @@ function sigmahub()
             if SeaIndex ~= 3 or bones < 500 or fragments < 5000 or ectoplasm < 250 or darkFragCount < 1 then
                 return nil
             end
-            SoulGuitarProcess = Remotes.CommF_:InvokeServer("GuitarPuzzleProgress", "Check")
+            local nowSg = os.time()
+            if not ScriptStorage._sgProgAt or (nowSg - ScriptStorage._sgProgAt) >= 2 then
+                ScriptStorage._sgProgAt = nowSg
+                local okSg, resSg = pcall(function()
+                    return Remotes.CommF_:InvokeServer("GuitarPuzzleProgress", "Check")
+                end)
+                if okSg then
+                    SoulGuitarProcess = resSg
+                end
+            end
             if not SoulGuitarProcess or type(SoulGuitarProcess) ~= "table" then
                 if CheckFullMoon() then
                     return 7
@@ -11172,7 +12151,16 @@ function sigmahub()
             end
             return "TravelToSea3"
         end
-        SoulGuitarProcess = Remotes.CommF_:InvokeServer("GuitarPuzzleProgress", "Check")
+        local nowSg = os.time()
+        if not ScriptStorage._sgProgAt or (nowSg - ScriptStorage._sgProgAt) >= 2 then
+            ScriptStorage._sgProgAt = nowSg
+            local okSg, resSg = pcall(function()
+                return Remotes.CommF_:InvokeServer("GuitarPuzzleProgress", "Check")
+            end)
+            if okSg then
+                SoulGuitarProcess = resSg
+            end
+        end
         if not SoulGuitarProcess or type(SoulGuitarProcess) ~= "table" then
             if not CheckFullMoon() then
                 -- Nếu server đã mang mặt trăng Full Moon (970914431) từ trưa/chiều (>= 12:00), giữ server và bay trước tới bia mộ Haunted Castle chờ tối
@@ -11190,7 +12178,7 @@ function sigmahub()
                 if typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop() then
                     local moonLabel = "Moon " .. tostring(curPhase or "?") .. "/5 | Clock " .. clockStr
                     SetTask("MainTask", "Soul Guitar | Full Moon | Hopping (" .. moonLabel .. ")")
-                    Hop("Finding Full Moon Server (" .. moonLabel .. ")")
+                    return { "HopFullMoon", moonLabel }
                 else
                     local hopRem = (typeof(getgenv().__KaitunHopWaitRemaining) == "function" and getgenv().__KaitunHopWaitRemaining()) or 0
                     SetTask("SubTask", "Soul Guitar | Full Moon (Moon " .. tostring(curPhase or "?") .. "/5, Clock " .. clockStr .. ") | Chờ Hop (" .. tostring(hopRem) .. "s)")
@@ -11214,6 +12202,12 @@ function sigmahub()
         end
     end)
     FunctionsHandler.SoulGuitar:RegisterMethod("Start", function(step)
+        if type(step) == "table" and step[1] == "HopFullMoon" then
+            local moonLabel = tostring(step[2] or "?")
+            SetTask("MainTask", "Soul Guitar | Full Moon | Hopping (" .. moonLabel .. ")")
+            Hop("Finding Full Moon Server (" .. moonLabel .. ")")
+            return
+        end
         if step == "GetDarkFragment" then
             -- Nếu đang ở Sea 3: Di chuyển về Sea 2
             if SeaIndex == 3 then
@@ -11521,7 +12515,8 @@ function sigmahub()
                 end
             end
         elseif step == 3 then
-            local hauntedCastle = workspace.Map:FindFirstChild("Haunted Castle")
+            local wsMap = workspace:FindFirstChild("Map")
+            local hauntedCastle = wsMap and wsMap:FindFirstChild("Haunted Castle")
             local flyDeadline = os.clock() + 30
             while CaculateDistance(CFrame.new(-8800.0, 178, 6033)) > 10 and os.clock() < flyDeadline and not _G.Stop and getgenv().AutoKaitun do
                 task.wait(0.2)
@@ -11559,7 +12554,8 @@ function sigmahub()
                 TweenController.Create(tabletsAreaCFrame)
             else
                 TweenController.Reset()
-                local hauntedCastle = workspace.Map:FindFirstChild("Haunted Castle")
+                local wsMap = workspace:FindFirstChild("Map")
+                local hauntedCastle = wsMap and wsMap:FindFirstChild("Haunted Castle")
                 local hauntedCastleTablets = hauntedCastle and hauntedCastle:FindFirstChild("Tablet")
                 if hauntedCastleTablets then
                     for _, tabletName in pairs(BlankTablets) do
@@ -11596,7 +12592,12 @@ function sigmahub()
             SetTask("MainTask", "Soul Guitar | Task 5/5 | Solving Color Pipes")
             for pipeName, expectedColor in pairs(Pipes) do
                 pcall(function()
-                    local floorTile = workspace.Map["Haunted Castle"]["Lab Puzzle"].ColorFloor.Model[pipeName]
+                    local wsMap = workspace:FindFirstChild("Map")
+                    local hauntedCastle = wsMap and wsMap:FindFirstChild("Haunted Castle")
+                    local labPuzzle = hauntedCastle and hauntedCastle:FindFirstChild("Lab Puzzle")
+                    local colorFloor = labPuzzle and labPuzzle:FindFirstChild("ColorFloor")
+                    local modelFolder = colorFloor and colorFloor:FindFirstChild("Model")
+                    local floorTile = modelFolder and modelFolder:FindFirstChild(pipeName)
                     if floorTile and floorTile.BrickColor.Name ~= expectedColor then
                         local clickDeadline = os.clock() + 8
                         repeat
@@ -11616,7 +12617,7 @@ function sigmahub()
             end)
         end
     end)
-    local function FindCdkBossInstance(bossName)
+    FindCdkBossInstance = function(bossName)
         local enemy = ScriptStorage.Enemies and ScriptStorage.Enemies[bossName]
         if enemy and enemy.Parent and enemy:FindFirstChild("Humanoid") and enemy.Humanoid.Health > 0 then
             return enemy
@@ -11691,7 +12692,7 @@ function sigmahub()
         end
         return 0
     end
-    local function IsPirateRaidActiveForCdk()
+    IsPirateRaidActiveForCdk = function()
         local anchorPos = Vector3.new(-5543.5327148438, 313.80062866211, -2964.2585449219)
         local enemiesFolder = workspace:FindFirstChild("Enemies")
         if enemiesFolder then
@@ -11979,6 +12980,11 @@ function sigmahub()
         return nil, false
     end
 
+    local function GetMapChild(childName)
+        local wsMap = workspace and workspace:FindFirstChild("Map")
+        return wsMap and wsMap:FindFirstChild(childName)
+    end
+
     local function IsCdkDoorAlreadyOpen(progress)
         if ScriptStorage._cdkDoorOpened then
             return true
@@ -11987,11 +12993,11 @@ function sigmahub()
             ScriptStorage._cdkDoorOpened = true
             return true
         end
-        if workspace.Map:FindFirstChild("HellDimension") or workspace.Map:FindFirstChild("HeavenlyDimension") then
+        if GetMapChild("HellDimension") or GetMapChild("HeavenlyDimension") then
             ScriptStorage._cdkDoorOpened = true
             return true
         end
-        local turtleMap = workspace.Map:FindFirstChild("Turtle")
+        local turtleMap = GetMapChild("Turtle")
         local cursedRoom = turtleMap and turtleMap:FindFirstChild("Cursed")
         local doorSolid = false
         if cursedRoom then
@@ -12082,10 +13088,10 @@ function sigmahub()
         if FindCdkBossInstance("Cursed Skeleton") then
             return { "burn 2" }
         end
-        if workspace.Map:FindFirstChild("HellDimension") then
+        if GetMapChild("HellDimension") then
             return { "Evil", 3 }
         end
-        if workspace.Map:FindFirstChild("HeavenlyDimension") then
+        if GetMapChild("HeavenlyDimension") then
             return { "Good", 3 }
         end
 
@@ -12113,11 +13119,12 @@ function sigmahub()
             local evilLevel = tonumber(progress.Evil) or 0
             local goodStep = DecodeCdkTrialState(progress.Good)
             local evilStep = DecodeCdkTrialState(progress.Evil)
+            local burnReady = (not ScriptStorage._cdkBurnCooldownUntil or os.time() >= ScriptStorage._cdkBurnCooldownUntil)
             if goodLevel >= 4 and evilLevel >= 4 then
                 return { "burn 2" }
             end
-            if goodLevel == 3 or evilLevel == 3 then
-                return { "burn" }
+            if burnReady and (goodLevel == 3 or evilLevel == 3) then
+                return { "burn", goodLevel, evilLevel }
             end
             if evilStep == 3 and (FindCdkBossInstance("Soul Reaper") or (os.time() - (TorchEnabledTime or 0) < 30)) then
                 local _, evilStarted = DecodeCdkTrialState(progress.Evil)
@@ -12142,7 +13149,7 @@ function sigmahub()
                         _, evilStarted = DecodeCdkTrialState(checkProg.Evil)
                     end
                 end
-                if evilStarted or workspace.Map:FindFirstChild("HellDimension") or (os.time() - (TorchEnabledTime or 0) < 30) then
+                if evilStarted or GetMapChild("HellDimension") or (os.time() - (TorchEnabledTime or 0) < 30) then
                     ScriptStorage.CdkCache = { "Evil", 3 }
                     return { "Evil", 3 }
                 end
@@ -12181,7 +13188,7 @@ function sigmahub()
                         _, goodStarted = DecodeCdkTrialState(checkProg.Good)
                     end
                 end
-                if goodStarted or workspace.Map:FindFirstChild("HeavenlyDimension") or (os.time() - (TorchEnabledTime or 0) < 30) then
+                if goodStarted or GetMapChild("HeavenlyDimension") or (os.time() - (TorchEnabledTime or 0) < 30) then
                     ScriptStorage.CdkCache = { "Good", 3 }
                     return { "Good", 3 }
                 end
@@ -12230,13 +13237,14 @@ function sigmahub()
 
         local goodLevel = tonumber(progress.Good) or 0
         local evilLevel = tonumber(progress.Evil) or 0
+        local burnReady = (not ScriptStorage._cdkBurnCooldownUntil or os.time() >= ScriptStorage._cdkBurnCooldownUntil)
         if goodLevel >= 4 and evilLevel >= 4 then
             DebugLog("burn 2")
             return { "burn 2" }
         end
-        if goodLevel == 3 or evilLevel == 3 then
+        if burnReady and (goodLevel == 3 or evilLevel == 3) then
             DebugLog("burn 1")
-            return { "burn" }
+            return { "burn", goodLevel, evilLevel }
         end
 
         local itemByCategory = { Good = "Tushita", Evil = "Yama" }
@@ -12313,7 +13321,7 @@ function sigmahub()
                     if typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop() then
                         ScriptStorage.CdkPipelineNote = "CDK Good 3: Đang Hop tìm Boss Cake Queen"
                         SetTask("SubTask", "CDK Good 3 | Hopping Server | Finding Cake Queen")
-                        Hop("CDK Boss - Find Cake Queen")
+                        return { "hop", "CDK Boss - Find Cake Queen", "CDK Good 3: Đang Hop tìm Boss Cake Queen", "CDK Good 3 | Hopping Server | Finding Cake Queen" }
                     else
                         local hopRem = (typeof(getgenv().__KaitunHopWaitRemaining) == "function" and getgenv().__KaitunHopWaitRemaining()) or 0
                         ScriptStorage.CdkPipelineNote = "CDK Good 3: Chờ Hop tìm Cake Queen (" .. tostring(hopRem) .. "s)"
@@ -12405,14 +13413,15 @@ function sigmahub()
             end
         end
 
-        if chosenStep == 3 and not trialStartedVerified then
-            local inDim = workspace.Map:FindFirstChild("HellDimension")
-                or workspace.Map:FindFirstChild("HeavenlyDimension")
+        if not trialStartedVerified then
+            local inDim = GetMapChild("HellDimension")
+                or GetMapChild("HeavenlyDimension")
                 or (os.time() - (TorchEnabledTime or 0) < 30)
-            if not inDim then
-                ScriptStorage.CdkPipelineNote = "CDK " .. tostring(chosenCategory) .. " 3: Chưa bật được StartTrial (" .. tostring(requiredSword) .. ")"
-                SetTask("SubTask", "CDK " .. tostring(chosenCategory) .. " 3 | Chưa kích hoạt được StartTrial (đang thử lại)")
-                return nil
+            if not inDim and (chosenStep == 3 or (chosenCategory == "Good" and chosenStep == 1)) then
+                ScriptStorage.CdkPipelineNote = "CDK " .. tostring(chosenCategory) .. " " .. tostring(chosenStep) .. ": Mở cuộn giấy đền Turtle nhận Trial"
+                SetTask("MainTask", "Cursed Dual Katana | " .. tostring(requiredSword) .. " | Nhận " .. tostring(chosenCategory) .. " Trial " .. tostring(chosenStep))
+                SetTask("SubTask", "CDK " .. tostring(chosenCategory) .. " " .. tostring(chosenStep) .. " | Tới bàn đạp đền Turtle nhận Trial")
+                return { "activate_trial", chosenCategory, chosenStep, requiredSword }
             end
         end
 
@@ -12460,7 +13469,7 @@ function sigmahub()
             if hrp then
                 TweenController.Create(hrp.CFrame)
             end
-            if workspace.Map:FindFirstChild(mapName) then
+            if GetMapChild(mapName) then
                 break
             end
             if os.time() - waitStartTime > 30 then
@@ -12471,7 +13480,8 @@ function sigmahub()
             end
         until os.time() - (TorchEnabledTime or 0) < 30
 
-        local dimensionMap = workspace.Map:FindFirstChild(mapName) or workspace.Map:WaitForChild(mapName, 12)
+        local wsMapRoot = workspace and workspace:FindFirstChild("Map")
+        local dimensionMap = GetMapChild(mapName) or (wsMapRoot and wsMapRoot:WaitForChild(mapName, 12))
         if not dimensionMap then
             DebugLog("dimension map not loaded:", mapName)
             TweenController.Reset()
@@ -12490,7 +13500,7 @@ function sigmahub()
             if not CheckIsPlayerAlive(LocalPlayer) or _G.Stop or not getgenv().AutoKaitun then
                 break
             end
-            dimensionMap = workspace.Map:FindFirstChild(mapName)
+            dimensionMap = GetMapChild(mapName)
             if not dimensionMap then
                 break
             end
@@ -12591,7 +13601,7 @@ function sigmahub()
         local exitStart = os.time()
         local finalExitDoor = dimensionMap and dimensionMap:FindFirstChild("Exit")
         while os.time() - exitStart < 20 and finalExitDoor and finalExitDoor.Parent and CheckIsPlayerAlive(LocalPlayer) do
-            if not workspace.Map:FindFirstChild(mapName) then
+            if not GetMapChild(mapName) then
                 break
             end
             local exitCf = finalExitDoor:IsA("BasePart") and finalExitDoor.CFrame or finalExitDoor:GetPivot()
@@ -12636,7 +13646,338 @@ function sigmahub()
             CdkProgess = nil
             return
         end
+        if progressState[1] == "hop" then
+            local hopReason = tostring(progressState[2] or "CDK Boss - Find Cake Queen")
+            local pipeNote = tostring(progressState[3] or "CDK Good 3: Đang Hop tìm Boss Cake Queen")
+            local subNote = tostring(progressState[4] or "CDK Good 3 | Hopping Server | Finding Cake Queen")
+            ScriptStorage.CdkPipelineNote = pipeNote
+            SetTask("MainTask", "Cursed Dual Katana | " .. subNote)
+            SetTask("SubTask", subNote)
+            Hop(hopReason)
+            return
+        end
         local turtleDoorCFrame = CFrame.new(-12341.66796875, 603.3455810546875, -6550.6064453125)
+
+        local function EnsureCdkSwordHeld(swordName)
+            if not swordName or swordName == "" then
+                return
+            end
+            ScriptStorage._cdkKeepSwordUntil = os.clock() + 12
+            ScriptStorage._cdkKeepSwordName = swordName
+            local ch = LocalPlayer and LocalPlayer.Character
+            if ch and ch:FindFirstChild(swordName) then
+                return
+            end
+            local bp = LocalPlayer and LocalPlayer:FindFirstChild("Backpack")
+            if not (bp and bp:FindFirstChild(swordName)) then
+                pcall(function()
+                    Remotes.CommF_:InvokeServer("LoadItem", swordName)
+                end)
+                local loadEnd = os.clock() + 1.2
+                while os.clock() < loadEnd do
+                    bp = LocalPlayer and LocalPlayer:FindFirstChild("Backpack")
+                    ch = LocalPlayer and LocalPlayer.Character
+                    if (ch and ch:FindFirstChild(swordName)) or (bp and bp:FindFirstChild(swordName)) then
+                        break
+                    end
+                    task.wait(0.1)
+                end
+            end
+            pcall(function()
+                FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call(swordName)
+            end)
+        end
+
+        local function ClickCdkGuiButton(btn)
+            if not btn or not btn:IsA("GuiButton") or not btn.Visible then
+                return false
+            end
+            pcall(function()
+                if typeof(firesignal) == "function" then
+                    firesignal(btn.MouseButton1Down)
+                    firesignal(btn.MouseButton1Up)
+                    firesignal(btn.MouseButton1Click)
+                    firesignal(btn.Activated)
+                    if btn.TouchTap then
+                        firesignal(btn.TouchTap)
+                    end
+                end
+            end)
+            pcall(function()
+                if typeof(getconnections) == "function" then
+                    for _, sigName in ipairs({ "MouseButton1Down", "MouseButton1Up", "MouseButton1Click", "Activated", "TouchTap" }) do
+                        local sig = btn[sigName]
+                        if sig then
+                            for _, conn in ipairs(getconnections(sig)) do
+                                pcall(function()
+                                    conn:Fire()
+                                end)
+                            end
+                        end
+                    end
+                end
+            end)
+            pcall(function()
+                local absPos = btn.AbsolutePosition
+                local absSize = btn.AbsoluteSize
+                if absSize and absSize.X > 0 and absSize.Y > 0 then
+                    local vim = game:GetService("VirtualInputManager")
+                    local sg = btn:FindFirstAncestorOfClass("ScreenGui")
+                    local addInset = 0
+                    if sg and not sg.IgnoreGuiInset then
+                        local okInset, guiInset = pcall(function()
+                            return game:GetService("GuiService"):GetGuiInset()
+                        end)
+                        addInset = (okInset and guiInset and guiInset.Y) or 0
+                    end
+                    local cx = absPos.X + (absSize.X * 0.5)
+                    local cy = absPos.Y + (absSize.Y * 0.5) + addInset
+                    vim:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
+                    task.wait(0.03)
+                    vim:SendMouseButtonEvent(cx, cy, 0, false, game, 1)
+                end
+            end)
+            return true
+        end
+
+        local function FindCdkDialogueGui()
+            local pg = LocalPlayer and LocalPlayer:FindFirstChild("PlayerGui")
+            if not pg then
+                return nil
+            end
+            local mainGui = pg:FindFirstChild("Main")
+            local dlg = mainGui and mainGui:FindFirstChild("Dialogue")
+            if dlg and dlg.Visible then
+                return dlg
+            end
+            local alt = pg:FindFirstChild("Dialogue", true)
+            if alt and alt:IsA("GuiObject") and alt.Visible then
+                return alt
+            end
+            return nil
+        end
+
+        local function ReadCdkGuiObjText(obj)
+            if not obj then
+                return ""
+            end
+            local chunks = {}
+            if obj:IsA("TextLabel") or obj:IsA("TextBox") or obj:IsA("TextButton") then
+                local direct = tostring(obj.Text or "")
+                if direct ~= "" then
+                    table.insert(chunks, direct)
+                end
+            end
+            local subLbl = obj:FindFirstChildWhichIsA("TextLabel", true)
+            if subLbl and subLbl.Text and subLbl.Text ~= "" then
+                table.insert(chunks, tostring(subLbl.Text))
+            end
+            return string.lower(table.concat(chunks, " "))
+        end
+
+        local function CloseCdkScrollDialogue()
+            local dlg = FindCdkDialogueGui()
+            if not dlg then
+                return
+            end
+            local cancelBtn = dlg:FindFirstChild("Cancel", true)
+            if cancelBtn and cancelBtn:IsA("GuiButton") and cancelBtn.Visible then
+                ClickCdkGuiButton(cancelBtn)
+                task.wait(0.2)
+                return
+            end
+            for _, desc in ipairs(dlg:GetDescendants()) do
+                if desc:IsA("GuiButton") and desc.Visible then
+                    local txt = ReadCdkGuiObjText(desc) .. " " .. string.lower(tostring(desc.Name or ""))
+                    if
+                        string.find(txt, "bỏ qua", 1, true)
+                        or string.find(txt, "cancel", 1, true)
+                        or string.find(txt, "never", 1, true)
+                        or string.find(txt, "close", 1, true)
+                        or string.find(txt, "đóng", 1, true)
+                    then
+                        ClickCdkGuiButton(desc)
+                        task.wait(0.2)
+                        return
+                    end
+                end
+            end
+        end
+
+        local function HandleCdkPedestalDialogue(mode, expectedSword)
+            local dlg = nil
+            local waitOpen = os.clock() + 1.1
+            while os.clock() < waitOpen do
+                dlg = FindCdkDialogueGui()
+                if dlg then
+                    break
+                end
+                task.wait(0.1)
+            end
+            if not dlg then
+                return "none"
+            end
+
+            task.wait(0.15)
+            local allTexts = {}
+            local buttons = {}
+            for _, desc in ipairs(dlg:GetDescendants()) do
+                if desc.Visible then
+                    if desc:IsA("TextLabel") or desc:IsA("TextBox") or desc:IsA("TextButton") then
+                        local t = tostring(desc.Text or "")
+                        if t ~= "" then
+                            table.insert(allTexts, string.lower(t))
+                        end
+                    end
+                    if desc:IsA("GuiButton") then
+                        table.insert(buttons, desc)
+                    end
+                end
+            end
+            local combinedText = table.concat(allTexts, " ")
+
+            local function getBtnText(btn)
+                return ReadCdkGuiObjText(btn)
+            end
+
+            local function isCancelBtn(btn)
+                local nm = string.lower(tostring(btn.Name or ""))
+                local txt = getBtnText(btn)
+                return nm == "cancel"
+                    or nm == "close"
+                    or string.find(txt, "bỏ qua", 1, true)
+                    or string.find(txt, "cancel", 1, true)
+                    or string.find(txt, "never", 1, true)
+                    or string.find(txt, "close", 1, true)
+                    or string.find(txt, "đóng", 1, true)
+                    or txt == "no"
+                    or txt == "không"
+            end
+
+            if mode == "burn" then
+                local hasTrialBtn = false
+                local burnBtn = nil
+                for _, btn in ipairs(buttons) do
+                    if not isCancelBtn(btn) then
+                        local txt = getBtnText(btn)
+                        if
+                            string.find(txt, "thử thách", 1, true)
+                            or string.find(txt, "trial", 1, true)
+                            or string.find(txt, "đầu tiên", 1, true)
+                            or string.find(txt, "thứ hai", 1, true)
+                            or string.find(txt, "thứ ba", 1, true)
+                            or string.find(txt, "first", 1, true)
+                            or string.find(txt, "second", 1, true)
+                            or string.find(txt, "third", 1, true)
+                        then
+                            hasTrialBtn = true
+                        elseif
+                            string.find(txt, "burn", 1, true)
+                            or string.find(txt, "đốt", 1, true)
+                            or string.find(txt, "cháy", 1, true)
+                            or string.find(txt, "thắp", 1, true)
+                            or string.find(txt, "confirm", 1, true)
+                            or string.find(txt, "xác nhận", 1, true)
+                            or string.find(txt, "yes", 1, true)
+                            or txt == "có"
+                            or string.find(txt, "tiếp", 1, true)
+                            or string.find(txt, "continue", 1, true)
+                            or btn.Name == "Option1"
+                        then
+                            burnBtn = burnBtn or btn
+                        end
+                    end
+                end
+                if hasTrialBtn and not burnBtn then
+                    CloseCdkScrollDialogue()
+                    return "trial_scroll"
+                end
+                if burnBtn then
+                    ClickCdkGuiButton(burnBtn)
+                    task.wait(0.4)
+                    CloseCdkScrollDialogue()
+                    return "clicked_burn"
+                end
+                CloseCdkScrollDialogue()
+                return "none"
+            elseif mode == "trial" then
+                if expectedSword == "Tushita" and string.find(combinedText, "yama", 1, true) and not string.find(combinedText, "tushita", 1, true) then
+                    CloseCdkScrollDialogue()
+                    return "wrong_scroll"
+                elseif expectedSword == "Yama" and string.find(combinedText, "tushita", 1, true) and not string.find(combinedText, "yama", 1, true) then
+                    CloseCdkScrollDialogue()
+                    return "wrong_scroll"
+                end
+
+                local trialBtn = nil
+                local opt1Btn = nil
+                for _, btn in ipairs(buttons) do
+                    if not isCancelBtn(btn) then
+                        local txt = getBtnText(btn)
+                        if
+                            string.find(txt, "thử thách", 1, true)
+                            or string.find(txt, "trial", 1, true)
+                            or string.find(txt, "đầu tiên", 1, true)
+                            or string.find(txt, "thứ hai", 1, true)
+                            or string.find(txt, "thứ ba", 1, true)
+                            or string.find(txt, "first", 1, true)
+                            or string.find(txt, "second", 1, true)
+                            or string.find(txt, "third", 1, true)
+                            or string.find(txt, "start", 1, true)
+                            or string.find(txt, "begin", 1, true)
+                            or string.find(txt, "tiếp", 1, true)
+                            or string.find(txt, "next", 1, true)
+                        then
+                            trialBtn = btn
+                            break
+                        elseif btn.Name == "Option1" then
+                            opt1Btn = btn
+                        end
+                    end
+                end
+                local chosenBtn = trialBtn or opt1Btn
+                if chosenBtn then
+                    ClickCdkGuiButton(chosenBtn)
+                    task.wait(0.45)
+                    CloseCdkScrollDialogue()
+                    return "clicked_trial"
+                end
+                CloseCdkScrollDialogue()
+                return "none"
+            end
+
+            CloseCdkScrollDialogue()
+            return "none"
+        end
+
+        local function FlyIntoCursedTempleIfNeeded(holdSwordName)
+            if holdSwordName then
+                EnsureCdkSwordHeld(holdSwordName)
+            end
+            local turtleMap = GetMapChild("Turtle")
+            local cursedRoom = turtleMap and turtleMap:FindFirstChild("Cursed")
+            if cursedRoom and CaculateDistance(turtleDoorCFrame) <= 130 then
+                return cursedRoom
+            end
+            if CaculateDistance(turtleDoorCFrame) > 3500 and typeof(RequestEntrance) == "function" then
+                pcall(RequestEntrance, Vector3.new(-12462, 375, -7552))
+                TweenController.Reset()
+            end
+            local waitTemple = os.time()
+            repeat
+                task.wait(0.1)
+                if holdSwordName then
+                    EnsureCdkSwordHeld(holdSwordName)
+                end
+                TweenController.Create(turtleDoorCFrame)
+            until (GetMapChild("Turtle") and CaculateDistance(turtleDoorCFrame) < 25)
+                or (os.time() - waitTemple > 60)
+                or not CheckIsPlayerAlive(LocalPlayer)
+                or _G.Stop
+            TweenController.Reset()
+            turtleMap = GetMapChild("Turtle")
+            return turtleMap and turtleMap:FindFirstChild("Cursed")
+        end
 
         if progressState[1] == "mastery" then
             local swordName = tostring(progressState[2] or "Yama")
@@ -12732,7 +14073,7 @@ function sigmahub()
             if CaculateDistance(targetCf) > 3500 and typeof(RequestEntrance) == "function" then
                 pcall(RequestEntrance, Vector3.new(-12462, 375, -7552))
             end
-            local turtleMap = workspace.Map:FindFirstChild("Turtle")
+            local turtleMap = GetMapChild("Turtle")
             local cursedRoom = turtleMap and turtleMap:FindFirstChild("Cursed")
             local breakable = cursedRoom and cursedRoom:FindFirstChild("Breakable")
             if cursedRoom and not breakable then
@@ -12752,7 +14093,7 @@ function sigmahub()
             repeat
                 task.wait(0.1)
                 TweenController.Create(targetCf)
-                turtleMap = workspace.Map:FindFirstChild("Turtle")
+                turtleMap = GetMapChild("Turtle")
                 cursedRoom = turtleMap and turtleMap:FindFirstChild("Cursed")
                 breakable = cursedRoom and cursedRoom:FindFirstChild("Breakable")
                 if cursedRoom and not breakable then
@@ -12813,20 +14154,7 @@ function sigmahub()
                 return
             end
 
-            if CaculateDistance(turtleDoorCFrame) > 3500 and typeof(RequestEntrance) == "function" then
-                pcall(RequestEntrance, Vector3.new(-12462, 375, -7552))
-            end
-            local waitTemple = os.time()
-            repeat
-                task.wait(0.1)
-                TweenController.Create(turtleDoorCFrame)
-            until (workspace.Map:FindFirstChild("Turtle") and CaculateDistance(turtleDoorCFrame) < 25)
-                or (os.time() - waitTemple > 60)
-                or not CheckIsPlayerAlive(LocalPlayer)
-            TweenController.Reset()
-
-            local turtleMap = workspace.Map:FindFirstChild("Turtle")
-            local cursedRoom = turtleMap and turtleMap:FindFirstChild("Cursed")
+            local cursedRoom = FlyIntoCursedTempleIfNeeded()
             local pedestal3 = cursedRoom and cursedRoom:FindFirstChild("Pedestal3")
             local prompt3 = pedestal3 and pedestal3:FindFirstChildWhichIsA("ProximityPrompt", true)
             if pedestal3 and prompt3 and prompt3.Enabled then
@@ -12846,6 +14174,7 @@ function sigmahub()
                     inputManager:SendKeyEvent(true, "E", 0, game)
                     inputManager:SendKeyEvent(false, "E", 0, game)
                 end)
+                HandleCdkPedestalDialogue("burn")
                 local waitSpawn = os.time()
                 while os.time() - waitSpawn < 8 do
                     local spawned = FindCdkBossInstance("Cursed Skeleton")
@@ -12865,7 +14194,10 @@ function sigmahub()
                 if CDKAttempts > 6 then
                     CDKAttempts = 0
                     pcall(function()
-                        LocalPlayer.Character.Humanoid.Health = 0
+                        local hum = LocalPlayer and LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+                        if hum then
+                            hum.Health = 0
+                        end
                     end)
                     task.wait(5)
                 end
@@ -12874,43 +14206,133 @@ function sigmahub()
             end
         elseif progressState[1] == "burn" then
             SetTask("MainTask", "Cursed Dual Katana | Kích hoạt bệ đá (Pedestal)")
-            if CaculateDistance(turtleDoorCFrame) > 3500 and typeof(RequestEntrance) == "function" then
-                pcall(RequestEntrance, Vector3.new(-12462, 375, -7552))
-            end
-            local waitTemple = os.time()
-            repeat
-                task.wait(0.1)
-                TweenController.Create(turtleDoorCFrame)
-            until (workspace.Map:FindFirstChild("Turtle") and CaculateDistance(turtleDoorCFrame) < 25)
-                or (os.time() - waitTemple > 60)
-                or not CheckIsPlayerAlive(LocalPlayer)
-            TweenController.Reset()
-
-            local turtleMap = workspace.Map:FindFirstChild("Turtle")
-            local cursedRoom = turtleMap and turtleMap:FindFirstChild("Cursed")
+            local initGoodLvl = tonumber(progressState[2])
+            local initEvilLvl = tonumber(progressState[3])
+            local preferredSword = (initEvilLvl == 3 and "Yama") or (initGoodLvl == 3 and "Tushita") or nil
+            local cursedRoom = FlyIntoCursedTempleIfNeeded(preferredSword)
+            local burnDone = false
             if cursedRoom then
-                for pedestalIdx = 1, 3 do
-                    local pedestal = cursedRoom:FindFirstChild("Pedestal" .. pedestalIdx)
-                    local prompt = pedestal and pedestal:FindFirstChildWhichIsA("ProximityPrompt", true)
-                    if pedestal and prompt and prompt.Enabled then
-                        local pedCf = pedestal:IsA("BasePart") and pedestal.CFrame or pedestal:GetPivot()
+                local swordsToTry = {}
+                if initEvilLvl == 3 then
+                    table.insert(swordsToTry, "Yama")
+                end
+                if initGoodLvl == 3 then
+                    table.insert(swordsToTry, "Tushita")
+                end
+                if #swordsToTry == 0 then
+                    swordsToTry = { "Yama", "Tushita" }
+                end
+
+                for _, swName in ipairs(swordsToTry) do
+                    if burnDone or not CheckIsPlayerAlive(LocalPlayer) or _G.Stop then
+                        break
+                    end
+                    EnsureCdkSwordHeld(swName)
+                    for _, pedName in ipairs({ "Pedestal1", "Pedestal2" }) do
+                        local pedestal = cursedRoom:FindFirstChild(pedName)
+                        local prompt = pedestal and pedestal:FindFirstChildWhichIsA("ProximityPrompt", true)
+                        if pedestal and prompt and prompt.Enabled then
+                            local pedCf = pedestal:IsA("BasePart") and pedestal.CFrame or pedestal:GetPivot()
+                            local waitPed = os.time()
+                            repeat
+                                task.wait(0.05)
+                                EnsureCdkSwordHeld(swName)
+                                TweenController.Create(pedCf)
+                            until CaculateDistance(pedCf) < 8 or (os.time() - waitPed > 15) or not CheckIsPlayerAlive(LocalPlayer)
+                            TweenController.Reset()
+                            EnsureCdkSwordHeld(swName)
+                            task.wait(0.15)
+                            pcall(function()
+                                prompt.HoldDuration = 0
+                            end)
+                            pcall(fireproximityprompt, prompt)
+                            pcall(function()
+                                local inputManager = game:GetService("VirtualInputManager")
+                                inputManager:SendKeyEvent(true, "E", 0, game)
+                                inputManager:SendKeyEvent(false, "E", 0, game)
+                            end)
+                            HandleCdkPedestalDialogue("burn")
+                            task.wait(0.45)
+
+                            local okProg, newProg = pcall(function()
+                                return Remotes.CommF_:InvokeServer("CDKQuest", "Progress")
+                            end)
+                            if okProg and type(newProg) == "table" then
+                                CdkProgess = newProg
+                                ScriptStorage._cdkProgressAt = os.time()
+                                local ng = tonumber(newProg.Good) or 0
+                                local ne = tonumber(newProg.Evil) or 0
+                                if ng ~= 3 and ne ~= 3 then
+                                    burnDone = true
+                                    ScriptStorage._cdkBurnFailCount = 0
+                                    ScriptStorage._cdkBurnCooldownUntil = nil
+                                    break
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            if not burnDone then
+                ScriptStorage._cdkBurnFailCount = (ScriptStorage._cdkBurnFailCount or 0) + 1
+                if ScriptStorage._cdkBurnFailCount >= 2 then
+                    ScriptStorage._cdkBurnFailCount = 0
+                    ScriptStorage._cdkBurnCooldownUntil = os.time() + 20
+                    SetTask("SubTask", "CDK Burn | Chưa đốt được bệ đá -> Chuyển tiếp thử thách còn lại")
+                end
+            end
+            CdkProgess = nil
+            return
+        elseif progressState[1] == "activate_trial" then
+            local targetCat = tostring(progressState[2] or "Good")
+            local targetStep = tonumber(progressState[3]) or 1
+            local targetSword = tostring(progressState[4] or (targetCat == "Good" and "Tushita" or "Yama"))
+            SetTask("MainTask", "Cursed Dual Katana | " .. targetSword .. " | Nhận " .. targetCat .. " Trial " .. tostring(targetStep))
+            SetTask("SubTask", "CDK " .. targetCat .. " " .. tostring(targetStep) .. " | Mở cuộn giấy tại đền Turtle")
+            local cursedRoom = FlyIntoCursedTempleIfNeeded(targetSword)
+            local activated = false
+            if cursedRoom then
+                local pedOrder = (targetCat == "Good") and { "Pedestal2", "Pedestal1" } or { "Pedestal1", "Pedestal2" }
+                for _, pedName in ipairs(pedOrder) do
+                    if activated or not CheckIsPlayerAlive(LocalPlayer) or _G.Stop then
+                        break
+                    end
+                    local ped = cursedRoom:FindFirstChild(pedName)
+                    local prompt = ped and ped:FindFirstChildWhichIsA("ProximityPrompt", true)
+                    if ped and prompt and prompt.Enabled then
+                        local pedCf = ped:IsA("BasePart") and ped.CFrame or ped:GetPivot()
                         local waitPed = os.time()
                         repeat
                             task.wait(0.05)
+                            EnsureCdkSwordHeld(targetSword)
                             TweenController.Create(pedCf)
                         until CaculateDistance(pedCf) < 8 or (os.time() - waitPed > 15) or not CheckIsPlayerAlive(LocalPlayer)
                         TweenController.Reset()
+                        EnsureCdkSwordHeld(targetSword)
+                        task.wait(0.15)
                         pcall(function()
                             prompt.HoldDuration = 0
                         end)
                         pcall(fireproximityprompt, prompt)
-                        pcall(function()
-                            local inputManager = game:GetService("VirtualInputManager")
-                            inputManager:SendKeyEvent(true, "E", 0, game)
-                            inputManager:SendKeyEvent(false, "E", 0, game)
-                        end)
-                        task.wait(1.5)
-                        break
+                        local dlgRes = HandleCdkPedestalDialogue("trial", targetSword)
+                        if dlgRes ~= "wrong_scroll" then
+                            pcall(function()
+                                Remotes.CommF_:InvokeServer("CDKQuest", "StartTrial", targetCat)
+                            end)
+                            task.wait(0.35)
+                            local okChk, chkProg = pcall(function()
+                                return Remotes.CommF_:InvokeServer("CDKQuest", "Progress")
+                            end)
+                            if okChk and type(chkProg) == "table" then
+                                CdkProgess = chkProg
+                                ScriptStorage._cdkProgressAt = os.time()
+                                local _, startedNow = DecodeCdkTrialState(chkProg[targetCat])
+                                if startedNow then
+                                    activated = true
+                                    break
+                                end
+                            end
+                        end
                     end
                 end
             end
@@ -13011,7 +14433,7 @@ function sigmahub()
                     CdkProgess = nil
                 end
             elseif progressState[2] == 3 then
-                if workspace.Map:FindFirstChild("HellDimension") then
+                if GetMapChild("HellDimension") then
                     FunctionsHandler.CursedDualKatana.Methods.DoDimension.Callback("Hell Dimension")
                     CdkProgess = nil
                     return
@@ -13036,14 +14458,14 @@ function sigmahub()
                         TweenController.Reset()
                         local dimGrace = os.clock()
                         while os.clock() - dimGrace < 12 do
-                            if workspace.Map:FindFirstChild("HellDimension") or (os.time() - (TorchEnabledTime or 0) < 25) then
+                            if GetMapChild("HellDimension") or (os.time() - (TorchEnabledTime or 0) < 25) then
                                 break
                             end
                             task.wait(0.2)
                         end
                         break
                     end
-                    if workspace.Map:FindFirstChild("HellDimension") or (os.time() - (TorchEnabledTime or 0) < 25) then
+                    if GetMapChild("HellDimension") or (os.time() - (TorchEnabledTime or 0) < 25) then
                         break
                     end
                     local sr = FindCdkBossInstance("Soul Reaper")
@@ -13052,7 +14474,10 @@ function sigmahub()
                     end
                     if FunctionsHandler.RaidController.Methods.GetCurrentRaidIsland:Call() then
                         pcall(function()
-                            LocalPlayer.Character.Humanoid.Health = 0
+                            local hum = LocalPlayer and LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+                            if hum then
+                                hum.Health = 0
+                            end
                         end)
                     end
                     local srRoot = sr:FindFirstChild("HumanoidRootPart")
@@ -13065,7 +14490,7 @@ function sigmahub()
                     task.wait(0.1)
                 end
                 TweenController.Reset()
-                if workspace.Map:FindFirstChild("HellDimension") or (os.time() - (TorchEnabledTime or 0) < 30) then
+                if GetMapChild("HellDimension") or (os.time() - (TorchEnabledTime or 0) < 30) then
                     FunctionsHandler.CursedDualKatana.Methods.DoDimension.Callback("Hell Dimension")
                 end
                 TorchEnabledTime = 0
@@ -13137,23 +14562,9 @@ function sigmahub()
                         gVal = (okP and type(prog) == "table" and tonumber(prog.Good)) or gVal
                     end
                     if gVal == 0 then
-                        -- Fallback: bay ve den tho Turtle bam truc tiep cuon giay Tushita (Pedestal2)
+                        -- Fallback: bay ve den tho Turtle bam truc tiep cuon giay Tushita (Pedestal2/Pedestal1)
                         SetTask("SubTask", "CDK Good 1 | Bay về đền Turtle nhận nhiệm vụ Tushita Scroll...")
-                        if CaculateDistance(turtleDoorCFrame) > 3500 and typeof(RequestEntrance) == "function" then
-                            pcall(RequestEntrance, Vector3.new(-12462, 375, -7552))
-                            TweenController.Reset()
-                        end
-                        local waitT = os.time()
-                        repeat
-                            task.wait(0.1)
-                            TweenController.Create(turtleDoorCFrame)
-                        until (workspace.Map:FindFirstChild("Turtle") and CaculateDistance(turtleDoorCFrame) < 25)
-                            or (os.time() - waitT > 45)
-                            or not CheckIsPlayerAlive(LocalPlayer)
-                            or _G.Stop
-                        TweenController.Reset()
-                        local turtleMap = workspace.Map:FindFirstChild("Turtle")
-                        local cursedRoom = turtleMap and turtleMap:FindFirstChild("Cursed")
+                        local cursedRoom = FlyIntoCursedTempleIfNeeded("Tushita")
                         if cursedRoom then
                             for _, pedName in ipairs({ "Pedestal2", "Pedestal1" }) do
                                 local ped = cursedRoom:FindFirstChild(pedName)
@@ -13163,14 +14574,20 @@ function sigmahub()
                                     local waitPed = os.time()
                                     repeat
                                         task.wait(0.05)
+                                        EnsureCdkSwordHeld("Tushita")
                                         TweenController.Create(pedCf)
                                     until CaculateDistance(pedCf) < 8 or (os.time() - waitPed > 15) or not CheckIsPlayerAlive(LocalPlayer)
                                     TweenController.Reset()
+                                    EnsureCdkSwordHeld("Tushita")
+                                    task.wait(0.15)
                                     pcall(function()
                                         prompt.HoldDuration = 0
                                     end)
                                     pcall(fireproximityprompt, prompt)
-                                    task.wait(0.4)
+                                    local dlgRes = HandleCdkPedestalDialogue("trial", "Tushita")
+                                    if dlgRes == "clicked_trial" then
+                                        break
+                                    end
                                 end
                             end
                         end
@@ -13956,7 +15373,7 @@ function sigmahub()
                     CdkProgess = nil
                 end
             elseif progressState[2] == 3 then
-                if workspace.Map:FindFirstChild("HeavenlyDimension") then
+                if GetMapChild("HeavenlyDimension") then
                     FunctionsHandler.CursedDualKatana.Methods.DoDimension.Callback("Heavenly Dimension")
                     CdkProgess = nil
                     return
@@ -13980,7 +15397,7 @@ function sigmahub()
                     SetTask("MainTask", "Cursed Dual Katana | Good Trial 3 | Flying to Cake Queen")
                     SetTask("SubTask", "CDK Good 3 | Đang bay tới Boss Cake Queen")
                     while getgenv().AutoKaitun and not _G.Stop and os.clock() < flyCqDeadline do
-                        if not CheckIsPlayerAlive(LocalPlayer) or workspace.Map:FindFirstChild("HeavenlyDimension") then
+                        if not CheckIsPlayerAlive(LocalPlayer) or GetMapChild("HeavenlyDimension") then
                             break
                         end
                         enemiesFolderCq = Services.Workspace:FindFirstChild("Enemies")
@@ -14032,7 +15449,7 @@ function sigmahub()
                         TweenController.Create(streamPos + Vector3.new(0, 32, 0))
                         task.wait(0.25)
                     end
-                until workspace.Map:FindFirstChild("HeavenlyDimension")
+                until GetMapChild("HeavenlyDimension")
                     or (os.time() - (TorchEnabledTime or 0) < 25)
                     or not FindCdkBossInstance("Cake Queen")
                     or (os.time() - fightStart > 220)
@@ -14040,12 +15457,12 @@ function sigmahub()
                 TweenController.Reset()
                 local waitDim = os.time()
                 while os.time() - waitDim < 10 do
-                    if workspace.Map:FindFirstChild("HeavenlyDimension") or (os.time() - (TorchEnabledTime or 0) < 30) then
+                    if GetMapChild("HeavenlyDimension") or (os.time() - (TorchEnabledTime or 0) < 30) then
                         break
                     end
                     task.wait(0.25)
                 end
-                if workspace.Map:FindFirstChild("HeavenlyDimension") or (os.time() - (TorchEnabledTime or 0) < 30) then
+                if GetMapChild("HeavenlyDimension") or (os.time() - (TorchEnabledTime or 0) < 30) then
                     local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
                     if hrp then
                         TweenController.Create(hrp.CFrame)
@@ -14699,25 +16116,47 @@ function sigmahub()
                 end
                 SetTask("MainTask", "Server Hopping | " .. (reason and tostring(reason) or "Switching Server"))
                 local maxTries = math.min(3, totalCandidates)
+                local tpFailed = false
+                local tpFailConn = nil
+                pcall(function()
+                    tpFailConn = Services.TeleportService.TeleportInitFailed:Connect(function()
+                        tpFailed = true
+                    end)
+                end)
                 for tryIdx = 1, maxTries do
                     if getgenv().__KaitunExiting then
                         break
                     end
                     local chosenServerId = PopRandomCandidate()
                     if chosenServerId then
+                        tpFailed = false
                         getgenv().__KaitunLastHopDispatchedAt = os.time()
                         DebugLog("[Hop] Switching (" .. tryIdx .. "/" .. maxTries .. ") same PlaceId:", game.PlaceId, chosenServerId)
+                        local triggeredBrowser = false
                         if serverBrowser then
-                            InvokeWithTimeout(serverBrowser, 2.5, "teleport", chosenServerId)
+                            local sbOk, _, sbTimedOut = InvokeWithTimeout(serverBrowser, 2.5, "teleport", chosenServerId)
+                            triggeredBrowser = sbOk and not sbTimedOut
                         end
-                        task.wait(2.5)
-                        if not getgenv().__KaitunExiting then
+                        local waitStepEnd = os.clock() + (triggeredBrowser and 4.0 or 0.5)
+                        while os.clock() < waitStepEnd and not tpFailed and not getgenv().__KaitunExiting do
+                            task.wait(0.2)
+                        end
+                        if (not triggeredBrowser or tpFailed) and not getgenv().__KaitunExiting then
+                            tpFailed = false
                             pcall(function()
                                 Services.TeleportService:TeleportToPlaceInstance(game.PlaceId, chosenServerId, LocalPlayer)
                             end)
+                            local fbEnd = os.clock() + 4.5
+                            while os.clock() < fbEnd and not tpFailed and not getgenv().__KaitunExiting do
+                                task.wait(0.25)
+                            end
                         end
-                        task.wait(4.5)
                     end
+                end
+                if tpFailConn then
+                    pcall(function()
+                        tpFailConn:Disconnect()
+                    end)
                 end
             end
         end, debug.traceback)
@@ -14932,6 +16371,7 @@ function sigmahub()
     end
     local lastDataRefresh = 0
     local lastFileWrite = 0
+    local lastFpsApply = 0
     task.spawn(function()
         while task.wait(0.25) do
             if not IsCurrentSession() then
@@ -14945,6 +16385,10 @@ function sigmahub()
                     hum:ChangeState(Enum.HumanoidStateType.Jumping)
                 end
                 local now = os.time()
+                if now - lastFpsApply >= 15 then
+                    lastFpsApply = now
+                    ApplyLowFpsCap()
+                end
                 if now - lastDataRefresh >= 1 then
                     lastDataRefresh = now
                     pcall(RefreshPlayerData)
@@ -15048,6 +16492,9 @@ function sigmahub()
             return false
         end
 
+        if not Config.Configuration.AutoHop then
+            return
+        end
         local targetDelay = tonumber(Config.Configuration.AutoHopDelay) or (45 * 60)
         local hopDeadline = os.time() + targetDelay
         while os.time() < hopDeadline do
@@ -15104,7 +16551,7 @@ function sigmahub()
             end
         end
     end)
-    while task.wait(0.05) do
+    while task.wait(0.15) do
         if not getgenv().AutoKaitun or not IsCurrentSession() then
             break
         end
