@@ -1613,15 +1613,16 @@ function sigmahub()
         end
     end
     function RefreshInventory()
-        ScriptStorage.Backpack = {}
+        local newBackpack = {}
         local LP = game.Players.LocalPlayer
         local ok, Items = pcall(function()
             return require(game.ReplicatedStorage.ItemReplicationService)._UserCache[LP.UserId]
         end)
         if not ok or not Items then
             for _, item in ipairs(Remotes.CommF_:InvokeServer("getInventory") or {}) do
-                ScriptStorage.Backpack[item.Name] = item
+                newBackpack[item.Name] = item
             end
+            ScriptStorage.Backpack = newBackpack
             return
         end
         local quantityItems = Items:GetItems("Quantity")
@@ -1649,7 +1650,7 @@ function sigmahub()
             end)
             local cleanName = CleanItemName(debugLabel)
             if cleanName ~= "" then
-                ScriptStorage.Backpack[cleanName] = {
+                newBackpack[cleanName] = {
                     Name = cleanName,
                     Count = quantity,
                     ItemId = itemId,
@@ -1671,6 +1672,7 @@ function sigmahub()
                 end
             end
         end
+        ScriptStorage.Backpack = newBackpack
     end
     function ResearchMoves(moveTool)
         if moveTool and tostring(moveTool) == "V" then
@@ -2522,6 +2524,13 @@ function sigmahub()
                         return child
                     end
                 end
+                if folder ~= workspace then
+                    for _, desc in ipairs(folder:GetDescendants()) do
+                        if desc:IsA("Model") and string.lower(desc.Name) == lowTarget then
+                            return desc
+                        end
+                    end
+                end
             end
             return nil
         end
@@ -2538,10 +2547,10 @@ function sigmahub()
             return wsCf, "workspace"
         end
 
-        -- 2. Kiểm tra Model trực tiếp trong workspace
-        local wsModel = findChildIn(workspace, npcName)
-        if wsModel and wsModel:IsA("Model") then
-            local modelCf = extractCf(wsModel)
+        -- 2. Kiểm tra trực tiếp trong workspace (không quét GetDescendants toàn workspace để tránh giật lag)
+        local wsDirect = workspace:FindFirstChild(npcName)
+        if wsDirect and wsDirect:IsA("Model") then
+            local modelCf = extractCf(wsDirect)
             if modelCf then
                 ScriptStorage._meleeNpcCFrameCache[SeaIndex][npcName] = modelCf
                 return modelCf, "workspace"
@@ -2594,20 +2603,7 @@ function sigmahub()
             if npcName == "Dark Step Teacher" then
                 return findLocationPos({ "Pirate Village" }) or Vector3.new(-1181, 5, 3803), false
             elseif npcName == "Mad Scientist" then
-                local locPos = findLocationPos({ "Skylands", "Sky Islands", "Sky" })
-                if locPos then
-                    return locPos, false
-                end
-                local mapFolder = workspace:FindFirstChild("Map")
-                local skyModel = mapFolder and mapFolder:FindFirstChild("Sky")
-                if skyModel then
-                    local okP, piv = pcall(function()
-                        return skyModel:GetPivot()
-                    end)
-                    if okP and piv and piv.Position.Magnitude > 10 then
-                        return piv.Position, false
-                    end
-                end
+                -- Mad Scientist nằm ở Đảo Trời Tầng Dưới (Lower Skylands ~ Y=872), KHÔNG phải Upper Skylands (Y=5547)
                 return Vector3.new(-4607.82275, 872.542297, -1667.55688), false
             elseif npcName == "Water Kung-fu Teacher" then
                 return findLocationPos({ "Underwater City" }) or Vector3.new(61163, 18, 1819), false
@@ -5616,7 +5612,7 @@ function sigmahub()
                 ScriptStorage._cachedElectroState = stVal
             end
         end
-        if ScriptStorage._cachedElectroState == 5 then
+        if ScriptStorage._cachedElectroState == 5 or ScriptStorage._cachedElectroState == 4 then
             ScriptStorage._madScientistSessionDone = true
             if Storage and Storage.Set then
                 Storage:Set("MadScientistQuestDone", true)
@@ -6352,22 +6348,46 @@ function sigmahub()
                                         end
                                     end
                                 end
-                                if not clickedSib and not desc:FindFirstAncestorOfClass("BillboardGui") then
-                                    pcall(function()
-                                        local absPos = desc.AbsolutePosition
-                                        local absSize = desc.AbsoluteSize
-                                        if absSize and absSize.X > 0 and absSize.Y > 0 then
-                                            local sg = desc:FindFirstAncestorOfClass("ScreenGui")
-                                            local addInset = 0
-                                            if sg and not sg.IgnoreGuiInset then
-                                                local okInset, guiInset = pcall(function()
-                                                    return game:GetService("GuiService"):GetGuiInset()
-                                                end)
-                                                addInset = (okInset and guiInset and guiInset.Y) or 0
+                                if not clickedSib then
+                                    local bb = desc:FindFirstAncestorOfClass("BillboardGui")
+                                    if bb then
+                                        pcall(function()
+                                            local cam = workspace.CurrentCamera
+                                            local ad = bb.Adornee or bb.Parent
+                                            local pos = nil
+                                            if ad and ad:IsA("BasePart") then
+                                                pos = ad.Position
+                                            elseif ad and ad:IsA("Attachment") then
+                                                pos = ad.WorldPosition
+                                            elseif ad and ad:IsA("Model") then
+                                                local okP, piv = pcall(function() return ad:GetPivot() end)
+                                                pos = okP and piv and piv.Position
                                             end
-                                            TapScreenPoint(absPos.X + (absSize.X * 0.5), absPos.Y + (absSize.Y * 0.5) + addInset)
-                                        end
-                                    end)
+                                            if cam and pos then
+                                                local vp, onScreen = cam:WorldToViewportPoint(pos)
+                                                local vpSize = cam.ViewportSize
+                                                if onScreen and vp.X > 20 and vp.X < (vpSize.X - 20) and vp.Y > 40 and vp.Y < (vpSize.Y - 40) then
+                                                    TapScreenPoint(vp.X, vp.Y)
+                                                end
+                                            end
+                                        end)
+                                    else
+                                        pcall(function()
+                                            local absPos = desc.AbsolutePosition
+                                            local absSize = desc.AbsoluteSize
+                                            if absSize and absSize.X > 0 and absSize.Y > 0 then
+                                                local sg = desc:FindFirstAncestorOfClass("ScreenGui")
+                                                local addInset = 0
+                                                if sg and not sg.IgnoreGuiInset then
+                                                    local okInset, guiInset = pcall(function()
+                                                        return game:GetService("GuiService"):GetGuiInset()
+                                                    end)
+                                                    addInset = (okInset and guiInset and guiInset.Y) or 0
+                                                end
+                                                TapScreenPoint(absPos.X + (absSize.X * 0.5), absPos.Y + (absSize.Y * 0.5) + addInset)
+                                            end
+                                        end)
+                                    end
                                 end
                             end
                         end
@@ -6393,7 +6413,7 @@ function sigmahub()
             end)
             if FindVisibleDialogueGui(knownVisibleSet) then return end
 
-            -- Fallback cuối cho Mobile / Custom NPC Ring: nhấn trực tiếp lên vị trí NPC trên màn hình
+            -- Fallback cuối cho Mobile / Custom NPC Ring: xoay nhẹ camera hướng về NPC rồi nhấn trực tiếp lên màn hình
             pcall(function()
                 local cam = workspace.CurrentCamera
                 local targetPart = wsNpc and (wsNpc:FindFirstChild("UpperTorso") or wsNpc:FindFirstChild("Torso") or wsNpc:FindFirstChild("HumanoidRootPart") or wsNpc:FindFirstChild("Head"))
@@ -6401,7 +6421,16 @@ function sigmahub()
                 if cam and worldPos then
                     local vp, onScreen = cam:WorldToViewportPoint(worldPos)
                     local vpSize = cam.ViewportSize
-                    if onScreen and vp.X > 40 and vp.X < (vpSize.X - 40) and vp.Y > 75 and vp.Y < (vpSize.Y - 75) then
+                    if not onScreen or vp.X <= 40 or vp.X >= (vpSize.X - 40) or vp.Y <= 75 or vp.Y >= (vpSize.Y - 75) then
+                        local camFrom = worldPos + ((cam.CFrame.Position - worldPos).Unit * math.clamp((cam.CFrame.Position - worldPos).Magnitude, 8, 16))
+                        if (camFrom - worldPos).Magnitude < 4 then
+                            camFrom = worldPos + Vector3.new(0, 4, 10)
+                        end
+                        cam.CFrame = CFrame.lookAt(camFrom, worldPos)
+                        task.wait(0.05)
+                        vp, onScreen = cam:WorldToViewportPoint(worldPos)
+                    end
+                    if onScreen and vp.X > 20 and vp.X < (vpSize.X - 20) and vp.Y > 40 and vp.Y < (vpSize.Y - 40) then
                         TapScreenPoint(vp.X, vp.Y)
                     end
                 end
@@ -6599,6 +6628,17 @@ function sigmahub()
         end
 
         local function InteractWithMadScientist(taskTitle, isTurnIn)
+            local function clearHoverBv()
+                pcall(function()
+                    local head = LocalPlayer and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Head")
+                    local eltrul = head and head:FindFirstChild("eltrul")
+                    if eltrul then
+                        eltrul:Destroy()
+                    end
+                end)
+            end
+
+            local lastMapScanAt = 0
             local function findWsMadScientist()
                 local wsNpcs = workspace:FindFirstChild("NPCs")
                 if wsNpcs then
@@ -6611,42 +6651,103 @@ function sigmahub()
                             return child
                         end
                     end
+                    for _, desc in ipairs(wsNpcs:GetDescendants()) do
+                        if desc:IsA("Model") and string.lower(tostring(desc.Name)) == "mad scientist" then
+                            return desc
+                        end
+                    end
                 end
                 local directWs = workspace:FindFirstChild("Mad Scientist")
                 if directWs and directWs:IsA("Model") then
                     return directWs
                 end
+                local nowClk = os.clock()
+                if (nowClk - lastMapScanAt) >= 2.0 then
+                    lastMapScanAt = nowClk
+                    local mapFolder = workspace:FindFirstChild("Map")
+                    local skyFolder = mapFolder and mapFolder:FindFirstChild("Sky")
+                    if skyFolder then
+                        for _, desc in ipairs(skyFolder:GetDescendants()) do
+                            if desc:IsA("Model") and string.lower(tostring(desc.Name)) == "mad scientist" then
+                                return desc
+                            end
+                        end
+                    end
+                end
                 return nil
             end
 
-            local skyAnchors = {}
+            local lowerSkyCenter = Vector3.new(-4900, 400, -2000)
+            local function isValidLowerSkyPos(pos)
+                return typeof(pos) == "Vector3"
+                    and pos.Magnitude > 10
+                    and pos.Y >= -50
+                    and pos.Y < 2000
+                    and (pos - lowerSkyCenter).Magnitude <= 4000
+            end
+
+            local rawAnchors = {}
             local function pushAnchor(pos)
                 if typeof(pos) == "CFrame" then
                     pos = pos.Position
                 end
-                if typeof(pos) ~= "Vector3" or pos.Magnitude <= 10 then
+                if not isValidLowerSkyPos(pos) then
                     return
                 end
-                for _, existing in ipairs(skyAnchors) do
+                for _, existing in ipairs(rawAnchors) do
                     if (existing - pos).Magnitude < 40 then
                         return
                     end
                 end
-                table.insert(skyAnchors, pos)
+                table.insert(rawAnchors, pos)
             end
 
-            if typeof(GetMeleeStreamingAnchor) == "function" then
-                pushAnchor(GetMeleeStreamingAnchor("Mad Scientist"))
-            end
+            -- Bao phủ toàn bộ Đảo Trời Tầng Dưới từ bãi đá bờ biển (Y~18) lên đỉnh tầng dưới (Y~872)
+            pushAnchor(Vector3.new(-5384, 18, -2147))
+            pushAnchor(Vector3.new(-5080, 45, -2550))
+            pushAnchor(Vector3.new(-4722.5, 717.8, -842.2))
             pushAnchor(Vector3.new(-4607.82275, 872.542297, -1667.55688))
-            pushAnchor(Vector3.new(-5250, 388, -2250))
             pushAnchor(Vector3.new(-4980, 278, -2830))
+            pushAnchor(Vector3.new(-5250, 388, -2250))
+            pushAnchor(Vector3.new(-4840, 718, -2620))
 
-            local initNpcCf = GetMeleeNpcCFrame("Mad Scientist")
-            local initTarget = (initNpcCf and initNpcCf.Position) or skyAnchors[1]
-            if initTarget and CaculateDistance(initTarget) > 3500 and typeof(RequestEntrance) == "function" then
+            TweenController.Reset()
+            local initNpcCf, initNpcSrc = GetMeleeNpcCFrame("Mad Scientist")
+            if initNpcCf and initNpcSrc ~= "workspace" and not isValidLowerSkyPos(initNpcCf.Position) then
+                initNpcCf = nil
+            end
+            local initTarget = (initNpcCf and initNpcCf.Position) or Vector3.new(-4607.82275, 872.542297, -1667.55688)
+            if initTarget and CaculateDistance(initTarget) > 1500 and typeof(RequestEntrance) == "function" then
                 pcall(RequestEntrance, initTarget)
                 task.wait(0.35)
+            end
+
+            -- Sắp xếp lộ trình tìm NPC theo thứ tự gần nhất từ vị trí hiện tại để bay một mạch, không bay lên xuống lặp lại
+            local skyAnchors = {}
+            do
+                local startPos = Vector3.new(-4607.82275, 872.542297, -1667.55688)
+                local myHrp = LocalPlayer and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                if myHrp then
+                    startPos = myHrp.Position
+                end
+                local remaining = {}
+                for _, p in ipairs(rawAnchors) do
+                    table.insert(remaining, p)
+                end
+                local curPos = startPos
+                while #remaining > 0 do
+                    local bestI, bestD = 1, math.huge
+                    for i, p in ipairs(remaining) do
+                        local d = (p - curPos).Magnitude
+                        if d < bestD then
+                            bestD = d
+                            bestI = i
+                        end
+                    end
+                    local picked = table.remove(remaining, bestI)
+                    table.insert(skyAnchors, picked)
+                    curPos = picked
+                end
             end
 
             local startFly = os.clock()
@@ -6654,12 +6755,15 @@ function sigmahub()
             local anchorArriveAt = nil
             local repArriveAt = nil
             local skipRepCf = false
+            local hadWsNpc = false
+            local lastPortalRetryAt = 0
 
             while getgenv().AutoKaitun and not _G.Stop do
                 local char = LocalPlayer and LocalPlayer.Character
                 local hum = char and char:FindFirstChildOfClass("Humanoid")
                 if not hum or hum.Health <= 0 then
                     TweenController.Reset()
+                    clearHoverBv()
                     return "not_reached"
                 end
 
@@ -6674,22 +6778,30 @@ function sigmahub()
                         npcCf = wsPivot
                         npcSource = "workspace"
                     end
+                    if not hadWsNpc then
+                        hadWsNpc = true
+                        TweenController.Reset()
+                    end
+                else
+                    hadWsNpc = false
                 end
 
-                if wsNpc and npcCf and CaculateDistance(npcCf) <= 8 then
+                if wsNpc and npcCf and CaculateDistance(npcCf) <= 10 then
                     break
                 end
 
                 local targetPos = nil
+                local waitingAtTarget = false
                 if wsNpc and npcCf then
                     targetPos = npcCf.Position + (npcCf.LookVector * 3)
                     anchorArriveAt = nil
                     repArriveAt = nil
-                elseif npcCf and not skipRepCf then
+                elseif npcCf and not skipRepCf and (npcSource == "workspace" or isValidLowerSkyPos(npcCf.Position)) then
                     targetPos = npcCf.Position + (npcCf.LookVector * 3)
-                    if CaculateDistance(npcCf) <= 18 then
+                    if CaculateDistance(npcCf) <= 15 then
+                        waitingAtTarget = true
                         repArriveAt = repArriveAt or os.clock()
-                        if (os.clock() - repArriveAt) >= 3.5 then
+                        if (os.clock() - repArriveAt) >= 4.0 then
                             skipRepCf = true
                             repArriveAt = nil
                         end
@@ -6700,16 +6812,19 @@ function sigmahub()
                     local curAnchor = skyAnchors[anchorIdx]
                     if not curAnchor then
                         TweenController.Reset()
+                        clearHoverBv()
                         return "not_reached"
                     end
                     targetPos = curAnchor
-                    if CaculateDistance(curAnchor) <= 120 then
+                    if CaculateDistance(curAnchor) <= 30 then
+                        waitingAtTarget = true
                         anchorArriveAt = anchorArriveAt or os.clock()
-                        if (os.clock() - anchorArriveAt) >= 3.0 then
+                        if (os.clock() - anchorArriveAt) >= 2.5 then
                             anchorArriveAt = nil
                             anchorIdx = anchorIdx + 1
                             if anchorIdx > #skyAnchors then
                                 TweenController.Reset()
+                                clearHoverBv()
                                 return "not_reached"
                             end
                         end
@@ -6719,26 +6834,31 @@ function sigmahub()
                 end
 
                 SetTask("MainTask", taskTitle or "Mad Scientist | Bay tới Đảo Trời gặp Mad Scientist")
-                TweenController.Create(targetPos)
+                if waitingAtTarget then
+                    TweenController.Reset()
+                    SetTask("SubTask", "Mad Scientist | Đang đợi NPC tải tại Đảo Trời...")
+                else
+                    if targetPos and CaculateDistance(targetPos) > 2500 and (os.clock() - lastPortalRetryAt) >= 5 and typeof(RequestEntrance) == "function" then
+                        lastPortalRetryAt = os.clock()
+                        pcall(RequestEntrance, targetPos)
+                        task.wait(0.25)
+                    end
+                    TweenController.Create(targetPos)
+                end
                 task.wait(0.2)
                 if os.clock() - startFly > 150 then
                     TweenController.Reset()
+                    clearHoverBv()
                     return "not_reached"
                 end
             end
             TweenController.Reset()
-            pcall(function()
-                local head = LocalPlayer and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Head")
-                local eltrul = head and head:FindFirstChild("eltrul")
-                if eltrul then
-                    eltrul:Destroy()
-                end
-            end)
+            clearHoverBv()
             task.wait(0.15)
 
             local finalWsNpc = findWsMadScientist()
             local finalNpcCf = GetMeleeNpcCFrame("Mad Scientist")
-            if not finalWsNpc or not finalNpcCf or CaculateDistance(finalNpcCf) > 15 then
+            if not finalWsNpc or not finalNpcCf or CaculateDistance(finalNpcCf) > 18 then
                 return "not_reached"
             end
 
@@ -6757,16 +6877,32 @@ function sigmahub()
                 hasStarNow = HasMadScientistQuestStar(finalWsNpc, finalNpcCf)
             end
             local preQuestState = FetchElectroQuestState()
-            if preQuestState == 5 then
+            if preQuestState == 5 or preQuestState == 4 then
                 return "already_or_turned_in"
             end
-            local isQuestActive = (preQuestState == 1 or preQuestState == 2 or preQuestState == 3 or preQuestState == 4)
-            if not hasStarNow and not isQuestActive then
+            local isQuestActive = (preQuestState == 1 or preQuestState == 2 or preQuestState == 3)
+            if not hasStarNow and not isQuestActive and not (isTurnIn and HasLightningBolt()) then
                 return "already_or_turned_in"
             end
 
             local interactedAny = false
-            if not isTurnIn then
+            if isTurnIn then
+                local okDeliver, deliverRes = pcall(function()
+                    return Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("DeliverLightningBolt")
+                end)
+                task.wait(0.25)
+                pcall(RefreshInventory)
+                local qStateAfterDeliver = FetchElectroQuestState()
+                if
+                    (okDeliver and (deliverRes == 1 or deliverRes == true))
+                    or qStateAfterDeliver == 5
+                    or qStateAfterDeliver == 4
+                    or qStateAfterDeliver == 2
+                    or (not HasLightningBolt() and qStateAfterDeliver ~= 1 and qStateAfterDeliver ~= 3)
+                then
+                    return "already_or_turned_in"
+                end
+            else
                 local okAccept, acceptRes = pcall(function()
                     return Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("AcceptElectroQuest")
                 end)
@@ -6774,9 +6910,9 @@ function sigmahub()
                     interactedAny = true
                 end
                 local qStateAfterRemote = FetchElectroQuestState()
-                if qStateAfterRemote == 5 then
+                if qStateAfterRemote == 5 or qStateAfterRemote == 4 then
                     return "already_or_turned_in"
-                elseif qStateAfterRemote == 1 or qStateAfterRemote == 2 or qStateAfterRemote == 3 or qStateAfterRemote == 4 then
+                elseif qStateAfterRemote == 1 or qStateAfterRemote == 2 or qStateAfterRemote == 3 then
                     return "interacted"
                 end
             end
@@ -6892,14 +7028,20 @@ function sigmahub()
                 ClickDialogueBtn(btnToClick)
                 interactedAny = true
                 task.wait(0.6)
-                if isTurnIn and FetchElectroQuestState() == 5 then
+                if isTurnIn then
+                    local stNow = FetchElectroQuestState()
+                    if stNow == 5 or stNow == 4 or stNow == 2 then
+                        CloseDialogueIfOpen(dlg)
+                        return "already_or_turned_in"
+                    end
+                end
+            end
+            if isTurnIn then
+                local stNow = FetchElectroQuestState()
+                if stNow == 5 or stNow == 4 or stNow == 2 then
                     CloseDialogueIfOpen(dlg)
                     return "already_or_turned_in"
                 end
-            end
-            if isTurnIn and FetchElectroQuestState() == 5 then
-                CloseDialogueIfOpen(dlg)
-                return "already_or_turned_in"
             end
             return interactedAny and "interacted" or "attempted"
         end
@@ -7049,7 +7191,8 @@ function sigmahub()
         end
 
         local questState = FetchElectroQuestState()
-        if questState == 5 then
+        local boltItem = HasLightningBolt()
+        if questState == 5 or questState == 4 or (questState == 2 and not boltItem) then
             ScriptStorage._madScientistSessionDone = true
             if Storage and Storage.Set then
                 Storage:Set("MadScientistQuestDone", true)
@@ -7060,24 +7203,31 @@ function sigmahub()
             ScriptStorage._madScientistQuestAccepted = true
         end
 
-        -- Bước 1: Nếu đã có Tia Sét Lôi (hoặc server state = 2/3/4) -> Bay về Mad Scientist trả nhiệm vụ
-        local boltItem = HasLightningBolt()
-        if boltItem or questState == 2 or questState == 3 or questState == 4 then
+        -- Bước 1: Nếu đã có Tia Sét Lôi (hoặc server state = 3) -> Bay về Mad Scientist trả nhiệm vụ
+        if boltItem or questState == 3 then
             local status = InteractWithMadScientist("Mad Scientist | Có Tia Sét Lôi - Bay về trả nhiệm vụ", true)
             if status == "not_reached" then
                 ScriptStorage._madScientistReachFails = (ScriptStorage._madScientistReachFails or 0) + 1
-                if ScriptStorage._madScientistReachFails >= 2 then
-                    ScriptStorage._madScientistRetryAt = os.time() + 30
+                if not HasLightningBolt() and FetchElectroQuestState() ~= 3 then
+                    ScriptStorage._madScientistReachFails = 0
+                elseif ScriptStorage._madScientistReachFails >= 8 then
+                    ScriptStorage._madScientistRetryAt = os.time() + 5
                     ScriptStorage._madScientistReachFails = 0
                 end
-                task.wait(0.25)
+                task.wait(0.5)
                 return
             end
             ScriptStorage._madScientistReachFails = 0
             task.wait(0.85)
             pcall(RefreshInventory)
             local stateNow = FetchElectroQuestState()
-            if (not HasLightningBolt() and stateNow ~= 2 and stateNow ~= 3 and stateNow ~= 4) or status == "already_or_turned_in" or stateNow == 5 then
+            local stillHasBolt = HasLightningBolt()
+            if
+                status == "already_or_turned_in"
+                or stateNow == 5
+                or stateNow == 4
+                or (not stillHasBolt and (stateNow == 2 or (stateNow ~= 1 and stateNow ~= 3)))
+            then
                 ScriptStorage._madScientistSessionDone = true
                 ScriptStorage._madScientistTurnInTries = 0
                 if Storage and Storage.Set then
@@ -7087,7 +7237,7 @@ function sigmahub()
                 SetTask("MainTask", "Mad Scientist | Xong nhiệm vụ - Chuyển sang đánh quái!")
             else
                 ScriptStorage._madScientistTurnInTries = (ScriptStorage._madScientistTurnInTries or 0) + 1
-                if ScriptStorage._madScientistTurnInTries >= 2 and stateNow ~= 1 and stateNow ~= 2 and stateNow ~= 3 and stateNow ~= 4 then
+                if ScriptStorage._madScientistTurnInTries >= 2 and stateNow ~= 1 and stateNow ~= 3 then
                     ScriptStorage._madScientistSessionDone = true
                     ScriptStorage._madScientistTurnInTries = 0
                     if Storage and Storage.Set then
@@ -7096,7 +7246,7 @@ function sigmahub()
                     end
                     SetTask("MainTask", "Mad Scientist | Không còn nhiệm vụ - Bỏ qua vật phẩm dư!")
                 elseif ScriptStorage._madScientistTurnInTries >= 4 then
-                    ScriptStorage._madScientistRetryAt = os.time() + 45
+                    ScriptStorage._madScientistRetryAt = os.time() + 15
                     ScriptStorage._madScientistTurnInTries = 0
                 end
             end
@@ -7148,7 +7298,7 @@ function sigmahub()
             local okP, piv = pcall(function()
                 return skyModel:GetPivot()
             end)
-            if okP and piv then
+            if okP and piv and piv.Position.Y < 1500 then
                 skyWaitPos = piv.Position + Vector3.new(0, 350, 0)
             end
         end
