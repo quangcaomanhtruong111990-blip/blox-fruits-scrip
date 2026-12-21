@@ -391,7 +391,8 @@ do
             ["Auto Buy All Guns"] = true,
         },
         ["Sniper Fruit Shop"] = {
-            ["Enabled"] = false, -- Auto Buy Fruit in Shop Mirage and Normal
+            ["Enabled"] = false, -- Tự động mua trái trong Shop Thường 4 tiếng (Người Buôn Trái Blox)
+            ["IncludeMirage"] = false, -- Mặc định chỉ mua Shop 4 tiếng; đặt true nếu muốn săn thêm Shop Mirage
             ["Fruit Want Buy"] = { "Kitsune-Kitsune", "Dragon-Dragon", "Yeti-Yeti", "Gas-Gas" },
         },
         ["Webhook"] = {
@@ -493,6 +494,48 @@ do
         end
         if farmItems["SwanFruitHop"] ~= nil and dstHop["Swan Fruit Hop"] == nil then
             dstHop["Swan Fruit Hop"] = farmItems["SwanFruitHop"]
+        end
+    end
+
+    if type(userSetting["Fruits"]) == "table" then
+        local extFruits = userSetting["Fruits"]
+        local subFruit = type(extFruits["Fruit"]) == "table" and extFruits["Fruit"] or nil
+        if type(userSetting["Sniper Fruit Shop"]) ~= "table" then
+            userSetting["Sniper Fruit Shop"] = {}
+        end
+        local dstSniper = userSetting["Sniper Fruit Shop"]
+        local buyShopOpt = extFruits["BuyFruitFromShop"]
+        if buyShopOpt == nil then buyShopOpt = extFruits["BuyFromShop"] end
+        if buyShopOpt == nil then buyShopOpt = extFruits["AutoBuyShop"] end
+        if buyShopOpt == nil then buyShopOpt = extFruits["BuyShop"] end
+        if buyShopOpt == nil and subFruit then
+            buyShopOpt = subFruit["BuyFruitFromShop"] or subFruit["BuyFromShop"] or subFruit["AutoBuyShop"] or subFruit["BuyShop"]
+        end
+        if buyShopOpt ~= nil and dstSniper["Enabled"] == nil then
+            dstSniper["Enabled"] = (buyShopOpt == true)
+        end
+        if dstSniper["Fruit Want Buy"] == nil and subFruit and type(subFruit["FruitEat"]) == "table" then
+            local groupKeys = {}
+            for k, v in pairs(subFruit["FruitEat"]) do
+                if type(k) == "number" and type(v) == "table" then
+                    table.insert(groupKeys, k)
+                end
+            end
+            table.sort(groupKeys, function(a, b) return a > b end)
+            local extracted = {}
+            for _, gKey in ipairs(groupKeys) do
+                for _, fName in ipairs(subFruit["FruitEat"][gKey]) do
+                    if type(fName) == "string" then
+                        local trimmed = fName:gsub("^%s+", ""):gsub("%s+$", "")
+                        if trimmed ~= "" then
+                            table.insert(extracted, trimmed)
+                        end
+                    end
+                end
+            end
+            if #extracted > 0 then
+                dstSniper["Fruit Want Buy"] = extracted
+            end
         end
     end
 
@@ -768,9 +811,62 @@ function sigmahub()
         end
     end)
 
-    -- 🍎 SNIPER FRUIT SHOP (Tự động săn / mua trái ác quỷ trong Shop Normal & Mirage)
+    -- 🍎 SNIPER FRUIT SHOP (Tự động mua trái trong Shop Thường 4 tiếng - Người Buôn Trái Blox)
     task.spawn(function()
-        while task.wait(30) do
+        local vnFruitAliases = {
+            ["ho ly"] = "kitsune",
+            ["hồ ly"] = "kitsune",
+            ["rong"] = "dragon",
+            ["rồng"] = "dragon",
+            ["dieu khien"] = "control",
+            ["điều khiển"] = "control",
+            ["dung nham"] = "magma",
+            ["trong luc"] = "gravity",
+            ["trọng lực"] = "gravity",
+            ["phat to"] = "buddha",
+            ["phật tổ"] = "buddha",
+            ["mochi"] = "dough",
+            ["anh sang"] = "light",
+            ["ánh sáng"] = "light",
+            ["bong toi"] = "dark",
+            ["bóng tối"] = "dark",
+            ["set"] = "rumble",
+            ["sét"] = "rumble",
+            ["nam cham"] = "magnet",
+            ["nam châm"] = "magnet",
+        }
+        local function NormalizeFruitBase(rawName)
+            local s = tostring(rawName or ""):gsub("^%s+", ""):gsub("%s+$", "")
+            if s == "" then
+                return ""
+            end
+            local low = string.lower(s)
+            low = low:gsub("%s*%[.-%]%s*$", "")
+            low = low:gsub("%s+fruit$", "")
+            local left, right = string.match(low, "^(.-)%-(.+)$")
+            if left and right and left == right then
+                low = left
+            end
+            low = low:gsub("^%s+", ""):gsub("%s+$", "")
+            return vnFruitAliases[low] or low
+        end
+        local function DoesFruitMatch(wantStr, shopEntryName)
+            local wantBase = NormalizeFruitBase(wantStr)
+            local shopBase = NormalizeFruitBase(shopEntryName)
+            if wantBase == "" or shopBase == "" then
+                return false
+            end
+            if wantBase == shopBase then
+                return true
+            end
+            if wantBase == "dragon" and string.find(shopBase, "^dragon") then
+                return true
+            end
+            return false
+        end
+        local fruitAttemptCooldown = {}
+
+        while task.wait(15) do
             if not IsCurrentSession() then
                 break
             end
@@ -783,25 +879,99 @@ function sigmahub()
                         return
                     end
 
-                    local targetFruits = (sniperConfig and sniperConfig["Fruit Want Buy"]) or {}
-                    if #targetFruits == 0 and getgenv().SelectFruit then
+                    local rawTargets = (sniperConfig and sniperConfig["Fruit Want Buy"]) or {}
+                    local targetFruits = {}
+                    for _, entryName in ipairs(rawTargets) do
+                        if type(entryName) == "string" then
+                            local trimmed = entryName:gsub("^%s+", ""):gsub("%s+$", "")
+                            if trimmed ~= "" then
+                                table.insert(targetFruits, trimmed)
+                            end
+                        end
+                    end
+                    if #targetFruits == 0 and type(getgenv().SelectFruit) == "string" and getgenv().SelectFruit ~= "" then
                         targetFruits = { getgenv().SelectFruit }
                     end
+                    if #targetFruits == 0 then
+                        return
+                    end
 
-                    -- Cập nhật danh sách trái trong cửa hàng
-                    Remotes.CommF_:InvokeServer("GetFruits")
+                    local dataFolder = LocalPlayer and LocalPlayer:FindFirstChild("Data")
+                    local dfObj = dataFolder and dataFolder:FindFirstChild("DevilFruit")
+                    local beliObj = dataFolder and dataFolder:FindFirstChild("Beli")
+                    local currentFruit = tostring((dfObj and dfObj.Value) or (ScriptStorage.PlayerData and ScriptStorage.PlayerData.DevilFruit) or "")
+                    local currentBeli = tonumber((beliObj and beliObj.Value) or (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Beli)) or 0
 
-                    -- Tiến hành mua các trái mong muốn
-                    for _, fruitName in ipairs(targetFruits) do
-                        local buyRes = Remotes.CommF_:InvokeServer("PurchaseRawFruit", fruitName)
-                        if buyRes then
-                            alert("Sniper Fruit", "Successfully purchased: " .. tostring(fruitName))
-                            Report(
-                                "Cửa Hàng Trái: Săn mua thành công trái " .. tostring(fruitName),
-                                "SNIPER TRÁI"
-                            )
+                    local curFruitRank = math.huge
+                    if currentFruit ~= "" then
+                        for rank, wantName in ipairs(targetFruits) do
+                            if DoesFruitMatch(wantName, currentFruit) then
+                                curFruitRank = rank
+                                break
+                            end
                         end
-                        task.wait(0.25)
+                    end
+                    if curFruitRank == 1 then
+                        return
+                    end
+
+                    local function TryBuyFromStock(isMirageStock)
+                        local okStock, shopFruits = pcall(function()
+                            if isMirageStock then
+                                return Remotes.CommF_:InvokeServer("GetFruits", true)
+                            end
+                            return Remotes.CommF_:InvokeServer("GetFruits")
+                        end)
+                        if not okStock or type(shopFruits) ~= "table" then
+                            return false
+                        end
+
+                        for rank, wantName in ipairs(targetFruits) do
+                            if rank >= curFruitRank then
+                                break
+                            end
+                            for _, shopEntry in pairs(shopFruits) do
+                                if type(shopEntry) == "table" and shopEntry.Name and shopEntry.OnSale == true then
+                                    if DoesFruitMatch(wantName, shopEntry.Name) then
+                                        local price = tonumber(shopEntry.Price) or tonumber(shopEntry.Value) or 0
+                                        local nowSec = os.time()
+                                        local cdKey = tostring(shopEntry.Name) .. (isMirageStock and "_M" or "_N")
+                                        if currentBeli >= price and (fruitAttemptCooldown[cdKey] or 0) <= nowSec then
+                                            fruitAttemptCooldown[cdKey] = nowSec + 45
+                                            local okBuy, buyRes = pcall(function()
+                                                return Remotes.CommF_:InvokeServer("PurchaseRawFruit", shopEntry.Name, isMirageStock and true or false)
+                                            end)
+                                            task.wait(0.35)
+                                            pcall(RefreshPlayerData)
+                                            local afterFruit = tostring((dfObj and dfObj.Value) or (ScriptStorage.PlayerData and ScriptStorage.PlayerData.DevilFruit) or "")
+                                            local buyStr = type(buyRes) == "string" and string.lower(buyRes) or ""
+                                            local verifiedSuccess = okBuy and (
+                                                buyRes == 1
+                                                or buyRes == true
+                                                or string.find(buyStr, "success", 1, true)
+                                                or string.find(buyStr, "bought", 1, true)
+                                                or (afterFruit ~= "" and afterFruit ~= currentFruit and DoesFruitMatch(wantName, afterFruit))
+                                            )
+                                            if verifiedSuccess then
+                                                local shopTag = isMirageStock and "Shop Mirage" or "Shop Thường 4h"
+                                                alert("Sniper Fruit", "Đã mua thành công: " .. tostring(shopEntry.Name) .. " (" .. shopTag .. ")")
+                                                Report(
+                                                    "Cửa Hàng Trái (" .. shopTag .. "): Mua thành công " .. tostring(shopEntry.Name) .. " giá $" .. tostring(price),
+                                                    "SNIPER TRÁI"
+                                                )
+                                                return true
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                        return false
+                    end
+
+                    local bought = TryBuyFromStock(false)
+                    if not bought and sniperConfig and sniperConfig["IncludeMirage"] == true then
+                        TryBuyFromStock(true)
                     end
                 end)
             end
@@ -1837,66 +2007,85 @@ function sigmahub()
         end
     end
     function RefreshInventory()
+        ScriptStorage._lastInventoryRefreshAt = os.clock()
         local newBackpack = {}
         local LP = game.Players.LocalPlayer
         local ok, Items = pcall(function()
             return require(game.ReplicatedStorage.ItemReplicationService)._UserCache[LP.UserId]
         end)
-        if not ok or not Items then
-            for _, item in ipairs(Remotes.CommF_:InvokeServer("getInventory") or {}) do
-                newBackpack[item.Name] = item
-            end
-            ScriptStorage.Backpack = newBackpack
-            return
-        end
-        local quantityItems = Items:GetItems("Quantity")
-        local masteryItems = Items:GetItems("Mastery")
-        local ItemConfig = require(game.ReplicatedStorage.ItemConfig)
-        local CombatUtil = require(game.ReplicatedStorage.Modules.CombatUtil)
-        local masteryMap = {}
-        if masteryItems then
-            for _, itemEntry in pairs(masteryItems) do
-                masteryMap[itemEntry.ItemId] = itemEntry.Value
-            end
-        end
-        local function CleanItemName(nameStr)
-            return tostring(nameStr or ""):gsub(" %[.-%]", "")
-        end
-        for _, itemEntry in pairs(quantityItems or {}) do
-            local itemId, quantity = itemEntry.ItemId, itemEntry.Value
-            local itemType, debugLabel = "?", ""
-            pcall(function()
-                local matchedConfig = ItemConfig.match(itemId):unwrap()
-                if matchedConfig and matchedConfig.Index then
-                    itemType = matchedConfig.Index.IdType
-                    debugLabel = matchedConfig.Index.DebugLabel
+        local parsedCount = 0
+        if ok and Items then
+            local quantityItems = Items:GetItems("Quantity")
+            local masteryItems = Items:GetItems("Mastery")
+            local ItemConfig = require(game.ReplicatedStorage.ItemConfig)
+            local CombatUtil = require(game.ReplicatedStorage.Modules.CombatUtil)
+            local masteryMap = {}
+            if masteryItems then
+                for _, itemEntry in pairs(masteryItems) do
+                    masteryMap[itemEntry.ItemId] = itemEntry.Value
                 end
-            end)
-            local cleanName = CleanItemName(debugLabel)
-            if cleanName ~= "" then
-                newBackpack[cleanName] = {
-                    Name = cleanName,
-                    Count = quantity,
-                    ItemId = itemId,
-                    Mastery = masteryMap[itemId],
-                }
-                if itemType == "Moveset" or itemType == "PhysicalMoveset" then
-                    local meleeMastery = masteryMap[itemId]
-                    if meleeMastery then
-                        local weaponData = CombatUtil:GetWeaponData(cleanName)
-                        if weaponData then
-                            ScriptStorage.Melees[cleanName] = meleeMastery
-                            if cleanName == "Dragon Breath" then
-                                ScriptStorage.Melees["Dragon Claw"] = meleeMastery
-                            elseif cleanName == "Dragon Claw" then
-                                ScriptStorage.Melees["Dragon Breath"] = meleeMastery
+            end
+            local function CleanItemName(nameStr)
+                return tostring(nameStr or ""):gsub(" %[.-%]", "")
+            end
+            for _, itemEntry in pairs(quantityItems or {}) do
+                local itemId, quantity = itemEntry.ItemId, itemEntry.Value
+                local itemType, debugLabel = "?", ""
+                pcall(function()
+                    local matchedConfig = ItemConfig.match(itemId):unwrap()
+                    if matchedConfig and matchedConfig.Index then
+                        itemType = matchedConfig.Index.IdType
+                        debugLabel = matchedConfig.Index.DebugLabel
+                    end
+                end)
+                local cleanName = CleanItemName(debugLabel)
+                if cleanName ~= "" then
+                    parsedCount = parsedCount + 1
+                    newBackpack[cleanName] = {
+                        Name = cleanName,
+                        Count = quantity,
+                        ItemId = itemId,
+                        Mastery = masteryMap[itemId],
+                    }
+                    if itemType == "Moveset" or itemType == "PhysicalMoveset" then
+                        local meleeMastery = masteryMap[itemId]
+                        if meleeMastery then
+                            local weaponData = CombatUtil:GetWeaponData(cleanName)
+                            if weaponData then
+                                ScriptStorage.Melees[cleanName] = meleeMastery
+                                if cleanName == "Dragon Breath" then
+                                    ScriptStorage.Melees["Dragon Claw"] = meleeMastery
+                                elseif cleanName == "Dragon Claw" then
+                                    ScriptStorage.Melees["Dragon Breath"] = meleeMastery
+                                end
                             end
                         end
                     end
                 end
             end
         end
-        ScriptStorage.Backpack = newBackpack
+        if parsedCount == 0 then
+            local nowInv = os.clock()
+            if not ScriptStorage._lastGetInvFallbackAt or (nowInv - ScriptStorage._lastGetInvFallbackAt) >= 8 then
+                ScriptStorage._lastGetInvFallbackAt = nowInv
+                local okInv, invList = pcall(function()
+                    return Remotes.CommF_:InvokeServer("getInventory")
+                end)
+                if okInv and type(invList) == "table" then
+                    for _, item in ipairs(invList) do
+                        if type(item) == "table" and item.Name then
+                            newBackpack[item.Name] = item
+                            parsedCount = parsedCount + 1
+                        end
+                    end
+                end
+            elseif ScriptStorage.Backpack and next(ScriptStorage.Backpack) ~= nil then
+                return
+            end
+        end
+        if parsedCount > 0 or not ScriptStorage.Backpack then
+            ScriptStorage.Backpack = newBackpack
+        end
     end
     function ResearchMoves(moveTool)
         if moveTool and tostring(moveTool) == "V" then
@@ -8195,8 +8384,7 @@ function sigmahub()
         if SeaIndex ~= 2 or not (ScriptStorage and ScriptStorage.PlayerData and (ScriptStorage.PlayerData.Level or 0) >= 1500) then
             return nil
         end
-        if ScriptStorage._cachedZQuestProgress == 1 or ScriptStorage._thirdSeaUnlockedFromIndra then
-            ScriptStorage._cachedZQuestProgress = 1
+        if ScriptStorage._cachedZQuestProgress == 1 then
             ZQuestProgress = 1
             return 1
         end
@@ -8216,9 +8404,6 @@ function sigmahub()
                     Storage:Set("SwanDefeated", true)
                     Storage:Save()
                 end
-            end
-            if resZ == 1 then
-                ScriptStorage._thirdSeaUnlockedFromIndra = true
             end
         end
         return ScriptStorage._cachedZQuestProgress
@@ -8384,7 +8569,7 @@ function sigmahub()
             end
         end
 
-        if Storage and Storage.Get and Storage:Get("ReturnSeaTarget") == sea then
+        if SeaIndex == sea and Storage and Storage.Get and Storage:Get("ReturnSeaTarget") == sea then
             Storage:Set("ReturnSeaTarget", nil)
             Storage:Set("ReturnSeaReason", nil)
             Storage:Save()
@@ -8462,6 +8647,25 @@ function sigmahub()
         end
 
         if needGodhumanMaterials then
+            if (os.clock() - (ScriptStorage._lastInventoryRefreshAt or 0)) >= 3 then
+                pcall(RefreshInventory)
+            end
+            if SeaIndex == 3 then
+                local nowGhProbe = os.time()
+                if not ScriptStorage._ghNpcProbeAt or (nowGhProbe - ScriptStorage._ghNpcProbeAt) >= 20 then
+                    ScriptStorage._ghNpcProbeAt = nowGhProbe
+                    local okGhProbe, resGhProbe = pcall(function()
+                        return Remotes.CommF_:InvokeServer("BuyGodhuman", true)
+                    end)
+                    if okGhProbe and (resGhProbe == 1 or resGhProbe == 2) then
+                        local gotGhNow = VerifyAndEquipGodhumanAtNpc()
+                        if gotGhNow or HasOwnedGodhuman() then
+                            GodHumanFlag = false
+                            return
+                        end
+                    end
+                end
+            end
             local neededMaterial, materialConfig = (function()
                 for matName, matData in pairs(GodhumanMaterials) do
                     if matData[2] == SeaIndex then
@@ -8489,6 +8693,10 @@ function sigmahub()
                 if SeaIndex ~= targetSea then
                     local isFarmingCurSea = IsFarmingMaterialOrItemInSea(SeaIndex)
                     if not isFarmingCurSea then
+                        if targetSea == 3 and SeaIndex == 2 and GetCachedZQuestProgress(false) ~= 1 then
+                            FunctionsHandler.ThirdSeaPuzzle:Set("State", true)
+                            return
+                        end
                         if (os.time() - (LastTravel or 0) > 15) then
                             LastTravel = os.time()
                             if targetSea < SeaIndex and Storage and Storage.Set then
@@ -8498,6 +8706,7 @@ function sigmahub()
                             end
                             alert("Godhuman Material", "Traveling to Sea " .. targetSea .. " for " .. neededMaterial)
                             SetTask("MainTask", "Sea Travel | Godhuman | Traveling to Sea " .. targetSea)
+                            SetTask("SubTask", "Godhuman | Thiếu " .. tostring(neededMaterial) .. " (" .. tostring(curCount) .. "/" .. tostring(materialConfig[1]) .. ") -> Sang Sea " .. tostring(targetSea))
                             pcall(function()
                                 Remotes.CommF_:InvokeServer("Travel" .. SeaIndexes[targetSea])
                             end)
@@ -10738,7 +10947,7 @@ function sigmahub()
         local highTierFruits = {
             "Dragon", "Kitsune", "Leopard", "Spirit", "Control", "Venom", "Shadow", "Dough",
             "T-Rex", "Mammoth", "Gravity", "Blizzard", "Pain", "Rumble", "Portal", "Phoenix",
-            "Sound", "Spider", "Love", "Buddha", "Yeti", "Gas", "Creation", "Lightning"
+            "Sound", "Spider", "Love", "Buddha", "Yeti", "Gas", "Creation", "Lightning", "Magnet"
         }
         local highTierMap = {}
         for _, name in ipairs(highTierFruits) do
@@ -12776,21 +12985,14 @@ function sigmahub()
         if ScriptStorage.PlayerData.Level < 1500 or SeaIndex ~= 2 then
             return
         end
+        if typeof(IsFarmingMaterialOrItemInSea) == "function" and IsFarmingMaterialOrItemInSea(2) then
+            return
+        end
         ZQuestProgress = GetCachedZQuestProgress(false)
         DebugLog("ZQuestProgress", ZQuestProgress)
         if ZQuestProgress == 1 or ScriptStorage._thirdSeaUnlockedFromIndra then
-            if ScriptStorage._thirdSeaUnlockedFromIndra then
-                FunctionsHandler.ThirdSeaPuzzle:Set("State", "TravelToSea3")
-                return "TravelToSea3"
-            end
-            if typeof(IsFarmingMaterialOrItemInSea) == "function" and IsFarmingMaterialOrItemInSea(2) then
-                return
-            end
             FunctionsHandler.ThirdSeaPuzzle:Set("State", "TravelToSea3")
             return "TravelToSea3"
-        end
-        if typeof(IsFarmingMaterialOrItemInSea) == "function" and IsFarmingMaterialOrItemInSea(2) then
-            return
         end
         local ready = (ZQuestProgress == 0)
         FunctionsHandler.ThirdSeaPuzzle:Set("State", ready)
@@ -12845,7 +13047,7 @@ function sigmahub()
         end
 
         if started == "TravelToSea3" then
-            if not ScriptStorage._thirdSeaUnlockedFromIndra and typeof(IsFarmingMaterialOrItemInSea) == "function" and IsFarmingMaterialOrItemInSea(2) then
+            if typeof(IsFarmingMaterialOrItemInSea) == "function" and IsFarmingMaterialOrItemInSea(2) then
                 FunctionsHandler.ThirdSeaPuzzle:Set("State", nil)
                 return
             end
@@ -12855,6 +13057,10 @@ function sigmahub()
         end
 
         if ScriptStorage._thirdSeaUnlockedFromIndra or GetCachedZQuestProgress(true) == 1 then
+            if typeof(IsFarmingMaterialOrItemInSea) == "function" and IsFarmingMaterialOrItemInSea(2) then
+                FunctionsHandler.ThirdSeaPuzzle:Set("State", nil)
+                return
+            end
             TravelToThirdSeaNow()
             return
         end
@@ -17997,6 +18203,9 @@ function sigmahub()
                 if now - lastDataRefresh >= 1 then
                     lastDataRefresh = now
                     pcall(RefreshPlayerData)
+                    if (os.clock() - (ScriptStorage._lastInventoryRefreshAt or 0)) >= 4 then
+                        pcall(RefreshInventory)
+                    end
                     local elapsed = now - FarmStartTime
                     local currentSession = elapsed + OldSessionTime
                     if now - lastFileWrite >= 5 then
