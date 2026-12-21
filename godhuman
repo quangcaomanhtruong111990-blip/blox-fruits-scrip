@@ -332,10 +332,11 @@ pcall(function()
 end)
 ScriptInitTimestamp = os.time()
 
-getgenv().SettingFarm = getgenv().SettingFarm
-    or {
+do
+    local defaultSettingFarm = {
         ["Team"] = "Pirates",
         ["Tween Speed"] = 110,
+        ["Auto Add Stats"] = true,
         ["Bypass Teleport"] = {
             ["Enabled"] = false,
             ["Delay Reset"] = 4,
@@ -349,8 +350,8 @@ getgenv().SettingFarm = getgenv().SettingFarm
         ["Black Screen"] = false,
         ["FPS Boost"] = true,
         ["Lock Fps"] = {
-            ["Enabled"] = true,
-            ["FPS"] = 15,
+            ["Enabled"] = false,
+            ["FPS"] = 60,
         },
         ["Get Items"] = {
             ["GodHuman"] = true,
@@ -373,6 +374,8 @@ getgenv().SettingFarm = getgenv().SettingFarm
             ["Hop When Idle"] = false,
             ["Hop If Have Player Near"] = false,
             ["Hop Find Boss"] = true,
+            ["Soul Guitar Hop"] = true,
+            ["Swan Fruit Hop"] = true,
             ["Hop When High Ping"] = false,
             ["Hop If Admin Join Server"] = true,
             ["Auto Hop After X Time"] = { ["Enable"] = false, ["Delay"] = 45 * 60 },
@@ -399,26 +402,116 @@ getgenv().SettingFarm = getgenv().SettingFarm
         },
     }
 
+    if type(getgenv().SettingFarm) ~= "table" then
+        getgenv().SettingFarm = {}
+    end
+    local userSetting = getgenv().SettingFarm
+
+    -- Chuẩn hóa các key kiểu TeddyHub / rút gọn (nếu người dùng truyền trước loadstring)
+    if userSetting["Team"] == nil and type(getgenv().Team) == "string" and getgenv().Team ~= "" then
+        userSetting["Team"] = getgenv().Team
+    elseif type(userSetting["Team"]) == "string" and userSetting["Team"] ~= "" then
+        getgenv().Team = userSetting["Team"]
+    end
+
+    if type(userSetting["Boost FPS"]) == "table" and userSetting["FPS Boost"] == nil and userSetting["Boost FPS"]["FpsBoost"] ~= nil then
+        userSetting["FPS Boost"] = userSetting["Boost FPS"]["FpsBoost"]
+    end
+
+    if type(userSetting["Lock Fps"]) == "table" and userSetting["Lock Fps"]["FPS"] == nil and userSetting["Lock Fps"]["FpsCap"] ~= nil then
+        userSetting["Lock Fps"]["FPS"] = userSetting["Lock Fps"]["FpsCap"]
+    end
+
+    if type(userSetting["Settings"]) == "table" then
+        local extSet = userSetting["Settings"]
+        if userSetting["Tween Speed"] == nil and extSet["TweenSpeed"] ~= nil then
+            userSetting["Tween Speed"] = extSet["TweenSpeed"]
+        end
+        if userSetting["Auto Add Stats"] == nil and extSet["AutoAddStats"] ~= nil then
+            userSetting["Auto Add Stats"] = extSet["AutoAddStats"]
+        end
+        if type(userSetting["Setting Hop"]) ~= "table" then
+            userSetting["Setting Hop"] = {}
+        end
+        if userSetting["Setting Hop"]["Hop If Have Player Near"] == nil and extSet["HopIfFoundNearExploiter"] ~= nil then
+            userSetting["Setting Hop"]["Hop If Have Player Near"] = extSet["HopIfFoundNearExploiter"]
+        end
+        if userSetting["Setting Hop"]["Hop Find Boss"] == nil and extSet["Sea2KeyHop"] ~= nil then
+            userSetting["Setting Hop"]["Hop Find Boss"] = extSet["Sea2KeyHop"]
+        end
+    end
+
+    if type(userSetting["Farm"]) == "table" and type(userSetting["Farm"]["Get Items"]) == "table" then
+        local farmItems = userSetting["Farm"]["Get Items"]
+        if type(userSetting["Get Items"]) ~= "table" then
+            userSetting["Get Items"] = {}
+        end
+        local dstItems = userSetting["Get Items"]
+        if type(userSetting["Setting Hop"]) ~= "table" then
+            userSetting["Setting Hop"] = {}
+        end
+        local dstHop = userSetting["Setting Hop"]
+
+        local itemAliasMap = {
+            ["CDK"] = "Cursed Dual Katana",
+            ["Cursed Dual Katana"] = "Cursed Dual Katana",
+            ["Saber"] = "Saber",
+            ["SoulGuita"] = "Skull Guitar",
+            ["Soul Guitar"] = "Skull Guitar",
+            ["Skull Guitar"] = "Skull Guitar",
+            ["FarmItems"] = "Auto Farm Boss Drops",
+            ["Auto Farm Boss Drops"] = "Auto Farm Boss Drops",
+            ["FarmPole"] = "Farm Pole",
+            ["Pole"] = "Farm Pole",
+            ["GodHuman"] = "GodHuman",
+            ["Godhuman"] = "GodHuman",
+            ["Tushita"] = "Tushita",
+            ["Yama"] = "Yama",
+            ["Update Race"] = "Update Race",
+            ["Pull Level"] = "Pull Level",
+            ["Pull Lever"] = "Pull Level",
+            ["Rainbow Haki"] = "Rainbow Haki",
+            ["RGB Haki"] = "Rainbow Haki",
+            ["Auto Collect Berry"] = "Auto Collect Berry",
+            ["Farm Dark Fragment At Sea2"] = "Farm Dark Fragment At Sea2",
+        }
+        for srcKey, targetKey in pairs(itemAliasMap) do
+            if farmItems[srcKey] ~= nil and dstItems[targetKey] == nil then
+                dstItems[targetKey] = farmItems[srcKey]
+            end
+        end
+        if farmItems["SoulGuitaHop"] ~= nil and dstHop["Soul Guitar Hop"] == nil then
+            dstHop["Soul Guitar Hop"] = farmItems["SoulGuitaHop"]
+        end
+        if farmItems["SwanFruitHop"] ~= nil and dstHop["Swan Fruit Hop"] == nil then
+            dstHop["Swan Fruit Hop"] = farmItems["SwanFruitHop"]
+        end
+    end
+
+    local function DeepFillDefaults(dst, defaults)
+        for k, v in pairs(defaults) do
+            if type(v) == "table" then
+                if type(dst[k]) ~= "table" then
+                    dst[k] = {}
+                end
+                DeepFillDefaults(dst[k], v)
+            elseif dst[k] == nil then
+                dst[k] = v
+            end
+        end
+    end
+    DeepFillDefaults(userSetting, defaultSettingFarm)
+end
+
 -- Cầu nối ánh xạ tương thích ngược từ SettingFarm vào Config
-if type(getgenv().SettingFarm) ~= "table" then
-    getgenv().SettingFarm = {}
-end
 local activeSetting = getgenv().SettingFarm
-if type(activeSetting["Setting Hop"]) ~= "table" then
-    activeSetting["Setting Hop"] = {}
-end
-activeSetting["Setting Hop"]["Hop Find Boss"] = true
-if type(activeSetting["Setting Hop"]["Auto Hop After X Time"]) ~= "table" then
-    activeSetting["Setting Hop"]["Auto Hop After X Time"] = { ["Enable"] = false, ["Delay"] = 45 * 60 }
-end
-activeSetting["Setting Hop"]["Auto Hop After X Time"]["Enable"] = false
 local getItemsSetting = type(activeSetting["Get Items"]) == "table" and activeSetting["Get Items"] or {}
 Config = {
-    Team = activeSetting["Team"] or "Pirates",
+    Team = activeSetting["Team"] or getgenv().Team or "Pirates",
     Configuration = {
         HopWhenIdle = activeSetting["Setting Hop"]["Hop When Idle"],
         HopWhenNearbyPlayer = activeSetting["Setting Hop"]["Hop If Have Player Near"],
-        AutoHop = false,
+        AutoHop = activeSetting["Setting Hop"]["Auto Hop After X Time"]["Enable"] == true,
         AutoHopDelay = activeSetting["Setting Hop"]["Auto Hop After X Time"]["Delay"] or (60 * 60),
         FpsBoost = activeSetting["FPS Boost"],
         blackscreen = activeSetting["Black Screen"],
@@ -426,14 +519,16 @@ Config = {
     },
     Items = {
         AutoFullyMelees = true,
-        Godhuman = getItemsSetting["GodHuman"],
-        Saber = getItemsSetting["Saber"],
-        CursedDualKatana = getItemsSetting["Cursed Dual Katana"],
-        SoulGuitar = getItemsSetting["Skull Guitar"],
-        RaceV2 = getItemsSetting["Update Race"],
+        Godhuman = getItemsSetting["GodHuman"] ~= false,
+        Saber = getItemsSetting["Saber"] ~= false,
+        CursedDualKatana = getItemsSetting["Cursed Dual Katana"] ~= false,
+        Tushita = getItemsSetting["Tushita"],
+        Yama = getItemsSetting["Yama"],
+        SoulGuitar = getItemsSetting["Skull Guitar"] ~= false,
+        RaceV2 = getItemsSetting["Update Race"] ~= false,
     },
     Settings = {
-        StayInSea2UntilHaveDarkFragments = getItemsSetting["Farm Dark Fragment At Sea2"],
+        StayInSea2UntilHaveDarkFragments = getItemsSetting["Farm Dark Fragment At Sea2"] ~= false,
     },
 }
 
@@ -452,9 +547,9 @@ function sigmahub()
         pcall(function()
             local curSettings = getgenv().SettingFarm or farmSettings
             local lockFpsConfig = curSettings and curSettings["Lock Fps"]
-            if not lockFpsConfig or lockFpsConfig["Enabled"] ~= false then
-                local fpsVal = tonumber(lockFpsConfig and lockFpsConfig["FPS"]) or 15
-                fpsVal = math.max(15, fpsVal)
+            if lockFpsConfig and lockFpsConfig["Enabled"] == true then
+                local fpsVal = tonumber(lockFpsConfig["FPS"]) or 60
+                fpsVal = math.max(30, fpsVal)
                 if typeof(setfpscap) == "function" then
                     setfpscap(fpsVal)
                 elseif typeof(set_fps_cap) == "function" then
@@ -575,6 +670,20 @@ function sigmahub()
         return boughtNow
     end
 
+    local _shopSkillRetryAt = {}
+    local function IsAlreadyOwnedOrMaxResponse(res)
+        if res == 1 or res == 2 then
+            return true
+        end
+        if type(res) == "string" then
+            local low = string.lower(res)
+            if string.find(low, "already", 1, true) or string.find(low, "owned", 1, true) then
+                return true
+            end
+        end
+        return false
+    end
+
     task.spawn(function()
         while IsCurrentSession() do
             if IsSessionActive() then
@@ -587,36 +696,67 @@ function sigmahub()
                         ["Observation"] = true,
                     }
                 pcall(function()
-                    if shopConfig["Enhancement"] ~= false and not boughtShopSkills.Buso then
-                        local res = Remotes.CommF_:InvokeServer("BuyHaki", "Buso")
-                        if res == 1 or res == 2 then
-                            boughtShopSkills.Buso = true
+                    local nowClk = os.clock()
+                    local char = LocalPlayer and LocalPlayer.Character
+                    if char and char:FindFirstChild("HasBuso") then
+                        boughtShopSkills.Buso = true
+                    end
+                    local beli = (ScriptStorage.PlayerData and tonumber(ScriptStorage.PlayerData.Beli)) or 0
+                    local level = (ScriptStorage.PlayerData and tonumber(ScriptStorage.PlayerData.Level)) or 0
+                    local frags = (ScriptStorage.PlayerData and tonumber(ScriptStorage.PlayerData.Fragments)) or 0
+
+                    if shopConfig["Enhancement"] ~= false and not boughtShopSkills.Buso and beli >= 25000 then
+                        if nowClk >= (_shopSkillRetryAt.Buso or 0) then
+                            _shopSkillRetryAt.Buso = nowClk + 45
+                            local res = Remotes.CommF_:InvokeServer("BuyHaki", "Buso")
+                            if IsAlreadyOwnedOrMaxResponse(res) or (char and char:FindFirstChild("HasBuso")) then
+                                boughtShopSkills.Buso = true
+                            end
                         end
                     end
-                    if shopConfig["Skyjump"] ~= false and not boughtShopSkills.Geppo then
-                        local res = Remotes.CommF_:InvokeServer("BuyHaki", "Geppo")
-                        if res == 1 or res == 2 then
-                            boughtShopSkills.Geppo = true
+                    if shopConfig["Skyjump"] ~= false and not boughtShopSkills.Geppo and beli >= 10000 then
+                        if nowClk >= (_shopSkillRetryAt.Geppo or 0) then
+                            _shopSkillRetryAt.Geppo = nowClk + 45
+                            local res = Remotes.CommF_:InvokeServer("BuyHaki", "Geppo")
+                            if IsAlreadyOwnedOrMaxResponse(res) then
+                                boughtShopSkills.Geppo = true
+                            end
                         end
                     end
-                    if shopConfig["Flash Step"] ~= false and not boughtShopSkills.Soru then
-                        local res = Remotes.CommF_:InvokeServer("BuyHaki", "Soru")
-                        if res == 1 or res == 2 then
-                            boughtShopSkills.Soru = true
+                    if shopConfig["Flash Step"] ~= false and not boughtShopSkills.Soru and beli >= 100000 then
+                        if nowClk >= (_shopSkillRetryAt.Soru or 0) then
+                            _shopSkillRetryAt.Soru = nowClk + 45
+                            local res = Remotes.CommF_:InvokeServer("BuyHaki", "Soru")
+                            if IsAlreadyOwnedOrMaxResponse(res) then
+                                boughtShopSkills.Soru = true
+                            end
                         end
                     end
                     -- Tự động mua Haki Quan Sát (Observation / Ken Haki) khi đủ cấp 300, Beli >= 750k & đã xong Saber
-                    if shopConfig["Observation"] ~= false and not boughtShopSkills.Observation then
-                        TryBuyObservationHaki(false)
+                    if shopConfig["Observation"] ~= false and not boughtShopSkills.Observation and level >= 300 and beli >= 750000 then
+                        if nowClk >= (_shopSkillRetryAt.Observation or 0) then
+                            _shopSkillRetryAt.Observation = nowClk + 45
+                            TryBuyObservationHaki(false)
+                        end
                     end
-                    -- Mua màu Haki Huyền Thoại (Master of Auras / ColorsDealer) - chỉ chạy sau khi đã có Godhuman
-                    if shopConfig["Auto Buy Haki Legendary"] and not (typeof(ShouldPrioritizeGodhuman) == "function" and ShouldPrioritizeGodhuman()) then
-                        Remotes.CommF_:InvokeServer("ColorsDealer", "1")
-                        Remotes.CommF_:InvokeServer("ColorsDealer", "2")
+                    -- Mua màu Haki Huyền Thoại (Master of Auras / ColorsDealer) - throttle mỗi 120s tránh spam CommF_
+                    if
+                        shopConfig["Auto Buy Haki Legendary"]
+                        and SeaIndex >= 2
+                        and level >= 700
+                        and frags >= 1500
+                        and not (typeof(ShouldPrioritizeGodhuman) == "function" and ShouldPrioritizeGodhuman())
+                    then
+                        if nowClk >= (_shopSkillRetryAt.ColorsDealer or 0) then
+                            _shopSkillRetryAt.ColorsDealer = nowClk + 120
+                            Remotes.CommF_:InvokeServer("ColorsDealer", "1")
+                            task.wait(0.3)
+                            Remotes.CommF_:InvokeServer("ColorsDealer", "2")
+                        end
                     end
                 end)
             end
-            task.wait(10)
+            task.wait(15)
         end
     end)
 
@@ -653,6 +793,7 @@ function sigmahub()
                                 "SNIPER TRÁI"
                             )
                         end
+                        task.wait(0.25)
                     end
                 end)
             end
@@ -695,7 +836,7 @@ function sigmahub()
             }
         end
 
-        while task.wait(8) do
+        while task.wait(20) do
             if not IsCurrentSession() then
                 break
             end
@@ -723,10 +864,12 @@ function sigmahub()
                         -- Mua kiếm Huyền Thoại (Legendary Sword Dealer)
                         if stats.Beli >= 2000000 and SeaIndex == 2 then
                             local lastLsd = ScriptStorage._buyCooldown["LSD"] or 0
-                            if os.time() - lastLsd > 30 then
+                            if os.time() - lastLsd > 60 then
                                 ScriptStorage._buyCooldown["LSD"] = os.time()
                                 Remotes.CommF_:InvokeServer("LegendarySwordDealer", "1")
+                                task.wait(0.25)
                                 Remotes.CommF_:InvokeServer("LegendarySwordDealer", "2")
+                                task.wait(0.25)
                                 Remotes.CommF_:InvokeServer("LegendarySwordDealer", "3")
                             end
                         end
@@ -735,21 +878,27 @@ function sigmahub()
                         if stats.Beli >= 3000000 then
                             for _, swordName in ipairs(SwordList) do
                                 local lastTry = ScriptStorage._buyCooldown[swordName] or 0
-                                if swordName ~= "Midnight Blade" and not hasItem(swordName) and (os.time() - lastTry > 30) then
+                                if swordName ~= "Midnight Blade" and not hasItem(swordName) and (os.time() - lastTry > 60) then
                                     ScriptStorage._buyCooldown[swordName] = os.time()
                                     Remotes.CommF_:InvokeServer("BuyItem", swordName)
-                                    task.wait(0.3)
+                                    task.wait(0.35)
                                 end
                             end
                         end
 
-                        -- Mua Midnight Blade bằng Ectoplasm (cần 100 Ectoplasm)
-                        local ectoplasm = Remotes.CommF_:InvokeServer("Ectoplasm", "Check")
-                        if (type(ectoplasm) == "number" and ectoplasm >= 100) and not hasItem("Midnight Blade") then
-                            local lastMid = ScriptStorage._buyCooldown["Midnight Blade"] or 0
-                            if os.time() - lastMid > 30 then
-                                ScriptStorage._buyCooldown["Midnight Blade"] = os.time()
-                                Remotes.CommF_:InvokeServer("Ectoplasm", "Buy", 3)
+                        -- Mua Midnight Blade bằng Ectoplasm (chỉ kiểm tra ở Sea 2 khi chưa có kiếm, mỗi 60s)
+                        if SeaIndex == 2 and not hasItem("Midnight Blade") then
+                            local lastEcto = ScriptStorage._buyCooldown["EctoplasmCheck"] or 0
+                            if os.time() - lastEcto > 60 then
+                                ScriptStorage._buyCooldown["EctoplasmCheck"] = os.time()
+                                local ectoplasm = Remotes.CommF_:InvokeServer("Ectoplasm", "Check")
+                                if type(ectoplasm) == "number" and ectoplasm >= 100 then
+                                    local lastMid = ScriptStorage._buyCooldown["Midnight Blade"] or 0
+                                    if os.time() - lastMid > 60 then
+                                        ScriptStorage._buyCooldown["Midnight Blade"] = os.time()
+                                        Remotes.CommF_:InvokeServer("Ectoplasm", "Buy", 3)
+                                    end
+                                end
                             end
                         end
                     end
@@ -759,7 +908,7 @@ function sigmahub()
                         -- Mua Kabucha (cần 5,000 Fragments)
                         if stats.Fragments >= 5000 and not hasItem("Kabucha") then
                             local lastKab = ScriptStorage._buyCooldown["Kabucha"] or 0
-                            if os.time() - lastKab > 30 then
+                            if os.time() - lastKab > 60 then
                                 ScriptStorage._buyCooldown["Kabucha"] = os.time()
                                 Remotes.CommF_:InvokeServer("BlackbeardReward", "Slingshot", "2")
                             end
@@ -769,10 +918,10 @@ function sigmahub()
                         if stats.Beli >= 3000000 then
                             for _, gunName in ipairs(GunList) do
                                 local lastTry = ScriptStorage._buyCooldown[gunName] or 0
-                                if gunName ~= "Kabucha" and not hasItem(gunName) and (os.time() - lastTry > 30) then
+                                if gunName ~= "Kabucha" and not hasItem(gunName) and (os.time() - lastTry > 60) then
                                     ScriptStorage._buyCooldown[gunName] = os.time()
                                     Remotes.CommF_:InvokeServer("BuyItem", gunName)
-                                    task.wait(0.3)
+                                    task.wait(0.35)
                                 end
                             end
                         end
@@ -916,11 +1065,20 @@ function sigmahub()
 
     -- Safe wrappers for executor-dependent functions (bảo vệ trên mobile / executor yếu)
     local function safe_isnetworkowner(part)
+        if not part then
+            return false
+        end
         if typeof(isnetworkowner) == "function" then
             local success, isOwner = pcall(isnetworkowner, part)
-            return success and isOwner
+            return success and isOwner == true
         end
-        return true
+        local okRecv, recvAge = pcall(function()
+            return part.ReceiveAge
+        end)
+        if okRecv and type(recvAge) == "number" then
+            return recvAge <= 0.02
+        end
+        return false
     end
 
     local function safe_sethiddenproperty(inst, prop, val)
@@ -930,6 +1088,39 @@ function sigmahub()
         if typeof(sethiddenproperty) == "function" then
             pcall(sethiddenproperty, inst, prop, val)
         end
+    end
+
+    local function GetCurrentNetworkPing()
+        local pingVal = nil
+        pcall(function()
+            local stats = game:GetService("Stats")
+            local perf = stats and stats:FindFirstChild("PerformanceStats")
+            local pingItem = perf and perf:FindFirstChild("Ping")
+            if pingItem then
+                local val = tonumber(pingItem:GetValue())
+                if val and val > 0 then
+                    pingVal = val
+                end
+            end
+            if not pingVal and LocalPlayer and typeof(LocalPlayer.GetNetworkPing) == "function" then
+                local netPingSec = tonumber(LocalPlayer:GetNetworkPing())
+                if netPingSec and netPingSec > 0 then
+                    pingVal = netPingSec * 1000
+                end
+            end
+            if not pingVal then
+                local net = stats and stats:FindFirstChild("Network")
+                local serverStats = net and net:FindFirstChild("ServerStatsItem")
+                local dataPing = serverStats and serverStats:FindFirstChild("Data Ping")
+                if dataPing then
+                    local val = tonumber(dataPing:GetValue())
+                    if val and val > 0 then
+                        pingVal = val
+                    end
+                end
+            end
+        end)
+        return pingVal or 0
     end
 
     local function safe_getsenv(scr)
@@ -993,14 +1184,20 @@ function sigmahub()
     if not OldSessionTime or OldSessionTime < 0 then
         OldSessionTime = 0
     end
+    local lastTeamInvokeAt = 0
     repeat
-        task.wait()
-        game.ReplicatedStorage.Remotes.CommF_:InvokeServer("SetTeam", Config.Team)
-    until game.Players.LocalPlayer.Character
+        if (os.clock() - lastTeamInvokeAt) >= 1.2 then
+            lastTeamInvokeAt = os.clock()
+            pcall(function()
+                game.ReplicatedStorage.Remotes.CommF_:InvokeServer("SetTeam", Config.Team)
+            end)
+        end
+        task.wait(0.25)
+    until game.Players.LocalPlayer.Character or not IsCurrentSession() or _G.Stop
     alert("Team Select", "Pirates team selected")
     repeat
-        wait()
-    until game.Players.LocalPlayer.Character
+        task.wait(0.2)
+    until game.Players.LocalPlayer.Character or not IsCurrentSession() or _G.Stop
     spawn(function()
         pcall(function()
             local players = game:GetService("Players")
@@ -1142,6 +1339,9 @@ function sigmahub()
                 .. message
             )
         )
+        if #ScriptStorage.Tracebacks > 150 then
+            table.remove(ScriptStorage.Tracebacks, 1)
+        end
     end
     -- ==============================================================================
     -- folk
@@ -1513,31 +1713,31 @@ function sigmahub()
         ScriptStorage._isInRaidCacheVal = active
         return active
     end
+    local _commFProxy = {
+        InvokeServer = function(self, ...)
+            DebugLog("remote fired", ...)
+            local actionName, extraArg = ...
+            if string.find(tostring(actionName), "Buy") == 1 and not extraArg then
+                if not (typeof(IsInActiveRaid) == "function" and IsInActiveRaid()) then
+                    local meleeName = string.gsub(tostring(actionName), "Buy", "")
+                    local npcName = BindedMeleeNPCNames and BindedMeleeNPCNames[meleeName]
+                    if npcName and typeof(FlyToMeleeNpc) == "function" then
+                        if not FlyToMeleeNpc(npcName, "Melee | Đi tới NPC " .. npcName .. " kiểm tra " .. meleeName) then
+                            return nil
+                        end
+                    end
+                end
+            end
+            return Services.ReplicatedStorage.Remotes.CommF_:InvokeServer(...)
+        end,
+    }
     setmetatable(Remotes, {
         __index = function(_, remoteName)
             if remoteName ~= "CommF_" then
                 DebugLog("captured unregistered signal", remoteName)
                 return Services.ReplicatedStorage.Remotes[remoteName]
             end
-            local commFProxy = {
-                InvokeServer = function(self, ...)
-                    DebugLog("remote fired", ...)
-                    local actionName, extraArg = ...
-                    if string.find(tostring(actionName), "Buy") == 1 and not extraArg then
-                        if not (typeof(IsInActiveRaid) == "function" and IsInActiveRaid()) then
-                            local meleeName = string.gsub(tostring(actionName), "Buy", "")
-                            local npcName = BindedMeleeNPCNames and BindedMeleeNPCNames[meleeName]
-                            if npcName and typeof(FlyToMeleeNpc) == "function" then
-                                if not FlyToMeleeNpc(npcName, "Melee | Đi tới NPC " .. npcName .. " kiểm tra " .. meleeName) then
-                                    return nil
-                                end
-                            end
-                        end
-                    end
-                    return Services.ReplicatedStorage.Remotes.CommF_:InvokeServer(...)
-                end,
-            }
-            return commFProxy
+            return _commFProxy
         end,
     })
     Tasks = {}
@@ -1560,7 +1760,16 @@ function sigmahub()
         until hum and hum.Health > 0
     end
     function AddPoint()
+        local curSettings = getgenv().SettingFarm
+        if curSettings and curSettings["Auto Add Stats"] == false then
+            return
+        end
         local data = LocalPlayer and LocalPlayer:FindFirstChild("Data")
+        local pointsObj = data and data:FindFirstChild("Points")
+        local availablePoints = (pointsObj and tonumber(pointsObj.Value)) or 0
+        if availablePoints <= 0 then
+            return
+        end
         local statsFolder = data and data:FindFirstChild("Stats")
         if not statsFolder then
             return
@@ -1574,6 +1783,7 @@ function sigmahub()
         end
         local defLevel = tonumber(stats.Defense) or 0
         local meleeLevel = tonumber(stats.Melee) or 0
+        local swordLevel = tonumber(stats.Sword) or 0
         local curLevel = tonumber(ScriptStorage.PlayerData and ScriptStorage.PlayerData.Level) or 1
         if
             defLevel < MaxLevel
@@ -1582,10 +1792,13 @@ function sigmahub()
             chosenStat = "Defense"
         elseif meleeLevel < MaxLevel then
             chosenStat = "Melee"
-        else
+        elseif swordLevel < MaxLevel then
             chosenStat = "Sword"
+        else
+            return
         end
-        Remotes.CommF_:InvokeServer("AddPoint", chosenStat, 999)
+        local spendAmount = math.min(availablePoints, 999)
+        Remotes.CommF_:InvokeServer("AddPoint", chosenStat, spendAmount)
     end
     local currencyColors = { Currencies = { Level = "#00FF48", Beli = "#FF7800", Fragments = "#6C00FF" }, Races = {} }
     function RefreshPlayerData()
@@ -1799,10 +2012,23 @@ function sigmahub()
                     if table.find(ScriptStorage.IgnoreStoreFruits, origName) or table.find(ScriptStorage.IgnoreStoreFruits, tool.Name) then
                         return
                     end
+                    ScriptStorage._storeFruitCooldown = ScriptStorage._storeFruitCooldown or {}
+                    ScriptStorage._storeFruitInFlight = ScriptStorage._storeFruitInFlight or {}
+                    local nowClk = os.clock()
+                    if (ScriptStorage._storeFruitCooldown[origName] or 0) > nowClk or ScriptStorage._storeFruitInFlight[tool] then
+                        return
+                    end
+                    ScriptStorage._storeFruitInFlight[tool] = true
                     local storedOk = pcall(function()
                         Remotes.CommF_:InvokeServer("StoreFruit", origName, tool)
                     end)
-                    if storedOk then
+                    task.wait(0.5)
+                    ScriptStorage._storeFruitInFlight[tool] = nil
+                    local lp = game.Players.LocalPlayer
+                    local stillHeld = tool.Parent and lp and (tool.Parent == lp.Character or tool.Parent == lp:FindFirstChild("Backpack"))
+                    if stillHeld then
+                        ScriptStorage._storeFruitCooldown[origName] = os.clock() + 180
+                    elseif storedOk then
                         ScriptStorage._raidInvCacheAt = 0
                         ScriptStorage._raidFruitsCacheAt = 0
                         pcall(RefreshInventory)
@@ -1901,7 +2127,15 @@ function sigmahub()
         end
     end
     RegisterLocalPlayerEventsConnection(LocalPlayer)
-    game.Players.LocalPlayer.CharacterAdded:Connect(function(newChar)
+    if ScriptStorage.Connections.CharacterAdded then
+        pcall(function()
+            ScriptStorage.Connections.CharacterAdded:Disconnect()
+        end)
+    end
+    ScriptStorage.Connections.CharacterAdded = game.Players.LocalPlayer.CharacterAdded:Connect(function(newChar)
+        if not IsCurrentSession() then
+            return
+        end
         DebugLog("[ Debug ] re-registering events")
         ScriptStorage._lastRespawnAt = os.clock()
         if TweenController and TweenController.Reset then
@@ -2215,6 +2449,7 @@ function sigmahub()
         "Diablo",
         "Soul Reaper",
         "Cake Prince",
+        "Dough King",
         "Cake Queen",
         "Beautiful Pirate",
         "Captain Elephant",
@@ -2243,6 +2478,7 @@ function sigmahub()
         ["Urban"] = 1500,
         ["Diablo"] = 1500,
         ["Cake Prince"] = 1500,
+        ["Dough King"] = 1500,
         ["Soul Reaper"] = 1500,
         ["Cake Queen"] = 1500,
         ["Beautiful Pirate"] = 1500,
@@ -2272,6 +2508,7 @@ function sigmahub()
         ["Urban"] = 1500,
         ["Diablo"] = 1500,
         ["Cake Prince"] = 1500,
+        ["Dough King"] = 1500,
         ["Soul Reaper"] = 1500,
         ["Cake Queen"] = 1500,
         ["Beautiful Pirate"] = 1500,
@@ -2419,18 +2656,19 @@ function sigmahub()
     end
     local currentAngle = 30
     lastChange = tick()
-    CaculateCircreDirection = function(basePos)
+    CaculateCircreDirection = function(basePos, radius)
         if currentAngle > 50000 then
             currentAngle = 60
         end
-        currentAngle = currentAngle + ((tick() - lastChange) > 0.4 and 80 or 0)
-        if tick() - lastChange > 0.4 then
-            lastChange = tick()
+        local nowTick = tick()
+        if (nowTick - lastChange) > 0.35 then
+            currentAngle = currentAngle + 55
+            lastChange = nowTick
         end
+        local circleRadius = radius or 14
         local pos = (typeof(basePos) == "CFrame") and basePos.Position or basePos
-        local offset = Vector3.new(math.cos(math.rad(currentAngle)) * 24, 0, math.sin(math.rad(currentAngle)) * 24)
-        local newPos = pos + offset
-        return CFrame.new(RoundVector3Down(newPos))
+        local offset = Vector3.new(math.cos(math.rad(currentAngle)) * circleRadius, 0, math.sin(math.rad(currentAngle)) * circleRadius)
+        return CFrame.new(pos + offset)
     end
     CalculateCircleDirection = CaculateCircreDirection
     function GetMonAsSortedRange()
@@ -2767,6 +3005,10 @@ function sigmahub()
         if typeof(ShouldPrioritizeGodhuman) == "function" and ShouldPrioritizeGodhuman() then
             return false
         end
+        local playerLevel = (ScriptStorage and ScriptStorage.PlayerData and ScriptStorage.PlayerData.Level) or 0
+        if playerLevel < (MaxLevel or 2800) then
+            return false
+        end
         return true
     end
     function GetMissingGodhumanMaterial()
@@ -2788,6 +3030,7 @@ function sigmahub()
             FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call("Godhuman")
             ScriptStorage._verifiedGodhumanOwned = true
             ScriptStorage._checkedGodhumanNpcThisSession = true
+            ScriptStorage._godhumanMissingCurrency = nil
             GodHumanFlag = false
             return true
         end
@@ -2804,6 +3047,42 @@ function sigmahub()
                 ScriptStorage._checkedGodhumanNpcThisSession = true
             end
             return HasOwnedGodhuman()
+        end
+        pcall(RefreshPlayerData)
+        local curBeli = (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Beli) or 0
+        local curFrags = (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Fragments) or 0
+        local hasPurchaseCurrency = curBeli >= 5000000 and curFrags >= 5000
+        if hasPurchaseCurrency then
+            ScriptStorage._godhumanMissingCurrency = nil
+        end
+        local okRemoteCheck, remoteCheckRes = pcall(function()
+            return Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyGodhuman", true)
+        end)
+        if okRemoteCheck and remoteCheckRes == 1 then
+            pcall(function()
+                Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyGodhuman")
+            end)
+            task.wait(0.25)
+            ReconcileMeleeCache()
+            local remoteTool = GetMeleeTool("Godhuman")
+            if remoteTool then
+                MeleeCheck(remoteTool)
+                FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call("Godhuman")
+                ScriptStorage._verifiedGodhumanOwned = true
+                ScriptStorage._checkedGodhumanNpcThisSession = true
+                ScriptStorage._godhumanMissingCurrency = nil
+                ScriptStorage._godhumanCheckCooldown = nil
+                GodHumanFlag = false
+                alert("Godhuman", "Đã kiểm tra và nhận võ Godhuman!")
+                return true
+            end
+        end
+        if not HasOwnedGodhuman() and not hasPurchaseCurrency and ((not okRemoteCheck or remoteCheckRes ~= 1) or ScriptStorage._checkedGodhumanNpcThisSession or ScriptStorage._godhumanMissingCurrency) then
+            ScriptStorage._checkedGodhumanNpcThisSession = true
+            ScriptStorage._godhumanMissingCurrency = true
+            ScriptStorage._godhumanCheckCooldown = os.time() + 60
+            GodHumanFlag = false
+            return false
         end
         local reached = FlyToMeleeNpc("Ancient Monk", "Godhuman | Đi tới NPC Ancient Monk để kiểm tra")
         if not reached then
@@ -2823,13 +3102,20 @@ function sigmahub()
             FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call("Godhuman")
             ScriptStorage._verifiedGodhumanOwned = true
             ScriptStorage._checkedGodhumanNpcThisSession = true
+            ScriptStorage._godhumanMissingCurrency = nil
             ScriptStorage._godhumanCheckCooldown = nil
             GodHumanFlag = false
             alert("Godhuman", "Đã tới Ancient Monk kiểm tra và nhận võ Godhuman!")
             return true
         end
         ScriptStorage._checkedGodhumanNpcThisSession = true
-        if okCheck and checkRes == 1 then
+        pcall(RefreshPlayerData)
+        local afterBeli = (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Beli) or 0
+        local afterFrags = (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Fragments) or 0
+        if not HasOwnedGodhuman() and (afterBeli < 5000000 or afterFrags < 5000) then
+            ScriptStorage._godhumanMissingCurrency = true
+            ScriptStorage._godhumanCheckCooldown = os.time() + 60
+        elseif okCheck and checkRes == 1 then
             ScriptStorage._retryGodhumanAtNpcAt = os.time() + 12
         else
             ScriptStorage._godhumanCheckCooldown = os.time() + 60
@@ -2920,7 +3206,7 @@ function sigmahub()
                 ScriptStorage._meleeBuyCooldown["Electric Claw"] = os.time() + 15
                 return false
             end
-            TweenController.Create(mansionPos, true, 140)
+            TweenController.Create(mansionPos, true, 120)
         until not getgenv().AutoKaitun
             or _G.Stop
             or CaculateDistance(mansionPos) < 25
@@ -3856,9 +4142,35 @@ function sigmahub()
     end
     local _noclipChar = nil
     local _noclipParts = {}
+    local _noclipOrigCollide = {}
     local _noclipScanAt = 0
+    local _noclipApplied = false
+    local function RestoreNoclipState()
+        if _noclipApplied then
+            for i = 1, #_noclipParts do
+                local part = _noclipParts[i]
+                if part and part.Parent then
+                    local orig = _noclipOrigCollide[part]
+                    if orig ~= nil then
+                        part.CanCollide = orig
+                    end
+                end
+            end
+            _noclipApplied = false
+        end
+        local char = LocalPlayer and LocalPlayer.Character
+        local head = char and char:FindFirstChild("Head")
+        local bv = head and head:FindFirstChild("eltrul")
+        if bv then
+            bv.Velocity = Vector3.zero
+            bv.MaxForce = Vector3.zero
+        end
+    end
     ScriptStorage.Connections.TweenNoClip = Services.RunService.Stepped:Connect(function()
         if _G.Stop or not TweenInstance or TweenInstance.PlaybackState ~= Enum.PlaybackState.Playing then
+            if _noclipApplied then
+                RestoreNoclipState()
+            end
             return
         end
         local char = LocalPlayer and LocalPlayer.Character
@@ -3870,9 +4182,11 @@ function sigmahub()
             _noclipChar = char
             _noclipScanAt = nowClk
             _noclipParts = {}
+            _noclipOrigCollide = {}
             for _, part in ipairs(char:GetDescendants()) do
                 if part:IsA("BasePart") then
                     table.insert(_noclipParts, part)
+                    _noclipOrigCollide[part] = part.CanCollide
                 end
             end
         end
@@ -3880,6 +4194,7 @@ function sigmahub()
             local part = _noclipParts[i]
             if part.Parent and part.CanCollide then
                 part.CanCollide = false
+                _noclipApplied = true
             end
         end
     end)
@@ -3902,14 +4217,11 @@ function sigmahub()
             end
         end)
         pcall(function()
-            SetTask("MainTask", "Safety Exit | " .. tostring(reason or "Stopping safely"))
-            alert("Bảo Vệ Tài Khoản", tostring(reason or "Phát hiện bất thường, đang thoát an toàn..."))
+            SetTask("MainTask", "Safety Pause | " .. tostring(reason or "Stopped safely"))
+            alert("Bảo Vệ Tài Khoản", tostring(reason or "Phát hiện bất thường, đã tạm dừng script an toàn (không đóng game)."))
         end)
-        task.spawn(function()
-            task.wait(1.5)
-            pcall(function()
-                game:Shutdown()
-            end)
+        task.delay(2, function()
+            getgenv().__KaitunExiting = false
         end)
     end
     getgenv().__KaitunSafeExit = SafeExitGame
@@ -3929,6 +4241,7 @@ function sigmahub()
             end)
             TweenInstance = nil
         end
+        pcall(RestoreNoclipState)
     end
     IsPosInUnderwaterCity = function(pos)
         if not pos then
@@ -4158,16 +4471,26 @@ function sigmahub()
 
             if not recentlyRespawned and not recentlyPortaled then
                 if _lastSampleTargetPos and (_lastSampleTargetPos - _lastTweenPos).Magnitude < 1 and (now - _lastSampleAt) >= 0.35 and (now - _lastSampleAt) <= 1.8 then
-                    -- Nếu server đột ngột kéo giật ngược nhân vật ra xa mục tiêu (> 35 studs) khi đang tween
-                    if (distToActiveTarget - (_lastSampleTargetDist or distToActiveTarget)) > 35 then
+                    -- Nếu server đột ngột kéo giật ngược nhân vật ra xa mục tiêu (> 50 studs) khi đang tween
+                    if (distToActiveTarget - (_lastSampleTargetDist or distToActiveTarget)) > 50 then
                         if (now - _firstRollbackAt) > 45 then
                             _firstRollbackAt = now
                             _rollbackHits = 0
                         end
                         _rollbackHits = _rollbackHits + 1
                         TweenController.Reset()
+                        if ScriptStorage then
+                            ScriptStorage._rollbackSlowUntil = now + 25
+                        end
+                        pcall(function()
+                            hrp.AssemblyLinearVelocity = Vector3.zero
+                            hrp.AssemblyAngularVelocity = Vector3.zero
+                        end)
                         if _rollbackHits >= 5 then
-                            SafeExitGame("Phát hiện server giật lùi tọa độ liên tục (" .. _rollbackHits .. " lần) - Thoát sớm tránh Kick")
+                            _rollbackHits = 0
+                            _firstRollbackAt = now
+                            getgenv().__KaitunSafetyPauseUntil = os.clock() + 6
+                            SetTask("SubTask", "Giật lùi liên tục (5 lần) - Tạm nghỉ 6s đồng bộ server (không tắt game)")
                             return
                         end
                         getgenv().__KaitunSafetyPauseUntil = os.clock() + 3.5
@@ -4193,7 +4516,8 @@ function sigmahub()
                 end
             end
             if not isStuck then
-                if (_lastTweenPos - targetCFrame.Position).Magnitude < 12 then
+                local repathThreshold = (travelDist <= 45) and 6 or 12
+                if (_lastTweenPos - targetCFrame.Position).Magnitude < repathThreshold then
                     return
                 end
                 if travelDist > 25 and (now - _lastTweenStartAt) < 0.3 then
@@ -4230,8 +4554,11 @@ function sigmahub()
         local configuredSpeed = tonumber(overrideSpeed)
             or tonumber(currentSettings and currentSettings["Tween Speed"])
             or 110
-        configuredSpeed = math.clamp(configuredSpeed, 40, 180)
-        local travelSpeed = (travelDist < 18 and math.min(35, configuredSpeed) or configuredSpeed)
+        configuredSpeed = math.clamp(configuredSpeed, 40, 165)
+        if ScriptStorage and (ScriptStorage._rollbackSlowUntil or 0) > now then
+            configuredSpeed = math.min(configuredSpeed, 85)
+        end
+        local travelSpeed = (travelDist < 18 and math.min(80, configuredSpeed) or configuredSpeed)
         local duration = math.max(travelDist / travelSpeed, 0.05)
 
         TweenInstance = Services.TweenService:Create(
@@ -4244,6 +4571,67 @@ function sigmahub()
     local AttackModule = {}
     local playersService = game:GetService("Players")
     local AttackObject = {}
+    local function IsValidBladeAttackTool(tool)
+        if not tool or not tool:IsA("Tool") then
+            return false
+        end
+        local tip = tostring(tool.ToolTip or "")
+        if tip == "Blox Fruit" or tip == "Gun" then
+            return false
+        end
+        if tip == "Melee" or tip == "Sword" then
+            return true
+        end
+        local lowName = string.lower(tostring(tool.Name or ""))
+        if
+            string.find(lowName, "fruit", 1, true)
+            or string.find(lowName, "microchip", 1, true)
+            or string.find(lowName, "chalice", 1, true)
+            or string.find(lowName, "water key", 1, true)
+            or string.find(lowName, "torch", 1, true)
+            or string.find(lowName, "flower", 1, true)
+            or string.find(lowName, "essence", 1, true)
+            or string.find(lowName, "cup", 1, true)
+        then
+            return false
+        end
+        if ScriptStorage and ScriptStorage.ForceSwordName and tool.Name == ScriptStorage.ForceSwordName then
+            return true
+        end
+        if ScriptStorage and ScriptStorage.Melees and ScriptStorage.Melees[tool.Name] ~= nil then
+            return true
+        end
+        if type(MeleesTable) == "table" and table.find(MeleesTable, tool.Name) then
+            return true
+        end
+        return false
+    end
+    local function IsBossTargetEntity(enemy, hum)
+        if not enemy then
+            return false
+        end
+        local name = enemy.Name
+        if
+            (BossesOrderLevel and BossesOrderLevel[name])
+            or (SpecialBossesOrder and SpecialBossesOrder[name])
+            or (BossesSeaIndex and BossesSeaIndex[name])
+            or name == "Ice Admiral"
+            or name == "Longma"
+            or name == "Cursed Skeleton"
+            or name == "Jeremy"
+            or name == "Mob Leader"
+            or name == "Gorilla King"
+            or name == "The Gorilla King"
+            or name == "Bobby"
+            or name == "Yeti"
+        then
+            return true
+        end
+        if hum and hum.MaxHealth >= 25000 then
+            return true
+        end
+        return false
+    end
     function GetAllBladeHits()
         local bladehits = {}
         local char = game.Players.LocalPlayer.Character
@@ -4252,15 +4640,31 @@ function sigmahub()
         if not myHrp or not myHum or myHum.Health <= 0 then
             return bladehits
         end
+        local isInRaidNow = typeof(IsInActiveRaid) == "function" and IsInActiveRaid()
+        local monHum = MonResult and MonResult:FindFirstChildOfClass("Humanoid")
+        local targetingBoss = MonResult and IsBossTargetEntity(MonResult, monHum)
+        local maxHitRange = isInRaidNow and 42 or (targetingBoss and 38 or 34)
         local enemiesFolder = workspace:FindFirstChild("Enemies")
         if enemiesFolder then
+            if
+                MonResult
+                and MonResult:IsDescendantOf(enemiesFolder)
+                and monHum
+                and monHum.Health > 0
+                and MonResult:FindFirstChild("HumanoidRootPart")
+                and (MonResult.HumanoidRootPart.Position - myHrp.Position).Magnitude <= maxHitRange
+            then
+                table.insert(bladehits, MonResult)
+            end
             for _, enemy in ipairs(enemiesFolder:GetChildren()) do
-                local inRange = enemy:FindFirstChild("Humanoid")
-                    and enemy:FindFirstChild("HumanoidRootPart")
-                    and enemy.Humanoid.Health > 0
-                    and (enemy.HumanoidRootPart.Position - myHrp.Position).Magnitude <= 48
-                if inRange then
-                    table.insert(bladehits, enemy)
+                if enemy ~= MonResult then
+                    local inRange = enemy:FindFirstChild("Humanoid")
+                        and enemy:FindFirstChild("HumanoidRootPart")
+                        and enemy.Humanoid.Health > 0
+                        and (enemy.HumanoidRootPart.Position - myHrp.Position).Magnitude <= maxHitRange
+                    if inRange then
+                        table.insert(bladehits, enemy)
+                    end
                 end
             end
         end
@@ -4275,9 +4679,21 @@ function sigmahub()
     function AttackObject:Attack()
         local char = game.Players.LocalPlayer.Character
         local myHum = char and char:FindFirstChildOfClass("Humanoid")
-        if not char or not myHum or myHum.Health <= 0 or not char:FindFirstChildOfClass("Tool") then
+        local myHrp = char and char:FindFirstChild("HumanoidRootPart")
+        local equippedTool = char and char:FindFirstChildOfClass("Tool")
+        if not char or not myHum or not myHrp or myHum.Health <= 0 or not IsValidBladeAttackTool(equippedTool) then
             return
         end
+        if GetCurrentNetworkPing() > 450 then
+            return
+        end
+        if TweenInstance and TweenInstance.PlaybackState == Enum.PlaybackState.Playing and _lastTweenPos then
+            if (myHrp.Position - _lastTweenPos).Magnitude > 45 then
+                return
+            end
+        end
+        local isInRaidNow = typeof(IsInActiveRaid) == "function" and IsInActiveRaid()
+        local maxTargets = isInRaidNow and 4 or 3
         local targets = GetAllBladeHits()
         if #targets == 0 then
             return
@@ -4290,19 +4706,26 @@ function sigmahub()
             local rootPart = hitEntry:FindFirstChild("HumanoidRootPart")
             if rootPart then
                 table.insert(payload[2], { [1] = hitEntry, [2] = rootPart })
-                if #payload[2] >= 6 then
+                if #payload[2] >= maxTargets then
                     break
                 end
             end
         end
         if payload[1] and #payload[2] > 0 then
+            local nowClk = os.clock()
+            if not ScriptStorage._lastToolActivateAt or (nowClk - ScriptStorage._lastToolActivateAt) >= 0.35 then
+                ScriptStorage._lastToolActivateAt = nowClk
+                pcall(function()
+                    equippedTool:Activate()
+                end)
+            end
             attackRemote:FireServer(0)
             hitRemote:FireServer(payload[1], payload[2])
         end
     end
     local lastFastAttackTick = 0
     task.spawn(function()
-        while task.wait(0.17) do
+        while task.wait(0.25 + (math.random(0, 5) * 0.01)) do
             if not IsCurrentSession() then
                 break
             end
@@ -4320,19 +4743,37 @@ function sigmahub()
     end
     CombatController = {
         GRAB = true,
-        GRAB_DISTANCE = SeaIndex == 1 and 95 or 115,
+        GRAB_DISTANCE = SeaIndex == 1 and 55 or 62,
         MAX_ATTACK_DURATION = 15,
         MAX_ATTACK_DURATION_2 = 60,
         LEVITATE_TIME = 0,
         CurrentIndex = 1,
     }
     LastFound = os.time()
+    local function IsBossMobForGrab(enemy, hum)
+        if not enemy then
+            return true
+        end
+        return IsBossTargetEntity(enemy, hum)
+    end
     function CombatController.Grab(mobName)
-        if not CombatController.GRAB or (GrabDebounce and (os.clock() - GrabDebounce) < 0.3) then
+        if not CombatController.GRAB or (GrabDebounce and (os.clock() - GrabDebounce) < 0.65) then
+            return
+        end
+        if getgenv().__KaitunSafetyPauseUntil and os.clock() < getgenv().__KaitunSafetyPauseUntil then
+            return
+        end
+        if GetCurrentNetworkPing() > 420 then
             return
         end
         GrabDebounce = os.clock()
-        if not MonResult or not MonResult:FindFirstChild("HumanoidRootPart") then
+        local myChar = LocalPlayer and LocalPlayer.Character
+        local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
+        if not myHrp or not MonResult or not MonResult:FindFirstChild("HumanoidRootPart") then
+            return
+        end
+        local targetHum = MonResult:FindFirstChildOfClass("Humanoid")
+        if IsBossMobForGrab(MonResult, targetHum) then
             return
         end
         local targetRoot = MonResult.HumanoidRootPart
@@ -4343,24 +4784,32 @@ function sigmahub()
             return
         end
 
-        local maxGrabDistance = CombatController.GRAB_DISTANCE or 120
+        local hasNativeNetOwner = typeof(isnetworkowner) == "function"
+        local maxGrabDistance = hasNativeNetOwner and (CombatController.GRAB_DISTANCE or 60) or 42
+        local maxPerTick = hasNativeNetOwner and 3 or 2
+        local grabbedCount = 0
         for _, enemy in ipairs(enemiesFolder:GetChildren()) do
+            if grabbedCount >= maxPerTick then
+                break
+            end
             if enemy ~= MonResult and (enemy.Name == targetName or (mobName ~= "" and enemy.Name == mobName)) then
                 local hum = enemy:FindFirstChildOfClass("Humanoid")
                 local root = enemy:FindFirstChild("HumanoidRootPart")
-                if hum and root and hum.Health > 0 then
-                    local dist = (root.Position - targetPos).Magnitude
-                    if dist <= maxGrabDistance and dist > 6 then
-                        root.CanCollide = false
+                if hum and root and hum.Health > 0 and not IsBossMobForGrab(enemy, hum) then
+                    local distToTarget = (root.Position - targetPos).Magnitude
+                    local distToPlayer = (root.Position - myHrp.Position).Magnitude
+                    if distToTarget <= maxGrabDistance and distToTarget > 8 and distToPlayer <= 78 then
                         if safe_isnetworkowner(root) then
+                            root.CanCollide = false
                             root.CFrame = targetRoot.CFrame
                                 * CFrame.new(math.random(-2, 2), 0, math.random(-2, 2))
                             pcall(function()
                                 root.AssemblyLinearVelocity = Vector3.zero
                                 root.AssemblyAngularVelocity = Vector3.zero
                             end)
+                            enemy:SetAttribute("IsGrabbed", true)
+                            grabbedCount = grabbedCount + 1
                         end
-                        enemy:SetAttribute("IsGrabbed", true)
                     end
                 end
             end
@@ -4531,12 +4980,21 @@ function sigmahub()
                     end
                     if not myChar:FindFirstChild("HasBuso") then
                         local nowClk = os.clock()
-                        if not ScriptStorage._lastBusoCheckAt or (nowClk - ScriptStorage._lastBusoCheckAt) > 3 then
+                        local retryDelay = (boughtShopSkills and boughtShopSkills.Buso) and 5 or 20
+                        if not ScriptStorage._lastBusoCheckAt or (nowClk - ScriptStorage._lastBusoCheckAt) >= retryDelay then
                             ScriptStorage._lastBusoCheckAt = nowClk
-                            pcall(function()
-                                Remotes.CommF_:InvokeServer("Buso")
-                            end)
+                            local curBeli = (ScriptStorage.PlayerData and tonumber(ScriptStorage.PlayerData.Beli)) or 0
+                            if (boughtShopSkills and boughtShopSkills.Buso) or curBeli >= 25000 then
+                                pcall(function()
+                                    Remotes.CommF_:InvokeServer("Buso")
+                                end)
+                                if myChar:FindFirstChild("HasBuso") and boughtShopSkills then
+                                    boughtShopSkills.Buso = true
+                                end
+                            end
                         end
+                    elseif boughtShopSkills and not boughtShopSkills.Buso then
+                        boughtShopSkills.Buso = true
                     end
 
                     -- Chống choáng / tự động nhảy thoát nếu bị quái đánh ngồi (Unsit)
@@ -4578,12 +5036,25 @@ function sigmahub()
                         repMissingSince = nil
                     end
 
-                    local hoverY = (MonResult.Name == "Cursed Skeleton" and 14)
-                        or (MonResult.Name == "Don Swan" and 22)
-                        or (((ScriptStorage.PlayerData and ScriptStorage.PlayerData.Level) or 1) < 50 and 38 or 32)
-                    local flyTarget = (CaculateDistance(monRoot.Position) > 80)
-                        and (CFrame.new(monRoot.Position) + Vector3.new(0, hoverY + 4, 0))
-                        or (CaculateCircreDirection(monRoot.CFrame) + Vector3.new(0, hoverY, 0))
+                    local isBossTarget = IsBossTargetEntity(MonResult, monHumanoid)
+                    local isRaidCombat = (opts and opts.IsRaid) or (typeof(IsInActiveRaid) == "function" and IsInActiveRaid())
+                    local hoverY = isRaidCombat and 32
+                        or (MonResult.Name == "Cursed Skeleton" and 14)
+                        or (MonResult.Name == "Don Swan" and 18)
+                        or (isBossTarget and 17)
+                        or (((ScriptStorage.PlayerData and ScriptStorage.PlayerData.Level) or 1) < 50 and 26 or 22)
+                    local circleRad = isBossTarget and 10 or 14
+                    local flyTarget
+                    if isRaidCombat then
+                        local circlePos = CaculateCircreDirection(monRoot.CFrame, 10)
+                        flyTarget = (CaculateDistance(monRoot.Position) > 70)
+                            and CFrame.new(monRoot.Position.X, monRoot.Position.Y + hoverY + 4, monRoot.Position.Z)
+                            or CFrame.new(circlePos.Position.X, monRoot.Position.Y + hoverY, circlePos.Position.Z)
+                    else
+                        flyTarget = (CaculateDistance(monRoot.Position) > 70)
+                            and (CFrame.new(monRoot.Position) + Vector3.new(0, hoverY + 4, 0))
+                            or (CaculateCircreDirection(monRoot.CFrame, circleRad) + Vector3.new(0, hoverY, 0))
+                    end
                     TweenController.Create(flyTarget)
                     if CaculateDistance(monRoot.Position) <= 90 and enemiesFolder and MonResult:IsDescendantOf(enemiesFolder) then
                         if onGiveUp then
@@ -4594,6 +5065,7 @@ function sigmahub()
                             if monHumanoid.Health < lastObservedHealth then
                                 lastObservedHealth = monHumanoid.Health
                                 noDamageSince = os.clock()
+                                attackTicks = 0
                                 attackTicks2 = 0
                                 if (MonResult:GetAttribute("FailureCount") or 0) > 0 or noDamageAttempts > 0 then
                                     noDamageAttempts = 0
@@ -4682,8 +5154,9 @@ function sigmahub()
                             attackTicks = attackTicks + 1
                             attackTicks2 = attackTicks2 + 1
                         end
-                        if attackTicks > 60 and MonResult.Name ~= "Core" then
-                            alert("Combat Alert", "Attack timeout (>60s), switching target...")
+                        local timeoutLimit = isBossTarget and 120 or 60
+                        if attackTicks > timeoutLimit and MonResult.Name ~= "Core" then
+                            alert("Combat Alert", "Attack timeout (>" .. tostring(timeoutLimit) .. "s), switching target...")
                             break
                         end
                     end
@@ -4773,9 +5246,22 @@ function sigmahub()
                     ["Darkbeard"] = Vector3.new(3777, 14, -3499),
                     ["Core"] = Vector3.new(448, 199, -441),
                     -- Sea 3
+                    ["Pirate Millionaire"] = Vector3.new(-290, 44, 5580),
+                    ["Pistol Billionaire"] = Vector3.new(-350, 74, 5940),
+                    ["Dragon Crew Warrior"] = Vector3.new(6738, 127, -711),
+                    ["Dragon Crew Archer"] = Vector3.new(6688, 378, 326),
+                    ["Hydra Enforcer"] = Vector3.new(4540, 1002, -335),
+                    ["Venomous Assailant"] = Vector3.new(4650, 1002, 200),
+                    ["Female Islander"] = Vector3.new(4690, 725, -490),
+                    ["Giant Islander"] = Vector3.new(4520, 725, -240),
+                    ["Marine Commodore"] = Vector3.new(2400, 120, -7600),
+                    ["Marine Rear Admiral"] = Vector3.new(3560, 124, -7150),
+                    ["Fishman Raider"] = Vector3.new(-10850, 332, -8750),
+                    ["Fishman Captain"] = Vector3.new(-11000, 332, -9000),
                     ["Forest Pirate"] = Vector3.new(-13270, 332, -7625),
                     ["Mythological Pirate"] = Vector3.new(-13500, 470, -6900),
                     ["Jungle Pirate"] = Vector3.new(-12100, 332, -10500),
+                    ["Musketeer Pirate"] = Vector3.new(-13280, 392, -9770),
                     ["Reborn Skeleton"] = Vector3.new(-8763, 142, 6051),
                     ["Living Zombie"] = Vector3.new(-10144, 139, 6175),
                     ["Demonic Soul"] = Vector3.new(-9505, 172, 5148),
@@ -4808,11 +5294,30 @@ function sigmahub()
                     end
                 end
                 if not regionList then
+                    local worldOrigin = Services.Workspace and Services.Workspace:FindFirstChild("_WorldOrigin")
+                    local enemySpawns = worldOrigin and worldOrigin:FindFirstChild("EnemySpawns")
+                    if enemySpawns then
+                        local collectedSpawns = {}
+                        for _, sp in ipairs(enemySpawns:GetChildren()) do
+                            if MatchesTargetMobName(sp.Name, { mobName }) then
+                                local spPos = sp:IsA("BasePart") and sp.Position or (pcall(function() return sp:GetPivot().Position end) and sp:GetPivot().Position)
+                                if typeof(spPos) == "Vector3" then
+                                    table.insert(collectedSpawns, spPos)
+                                end
+                            end
+                        end
+                        if #collectedSpawns > 0 then
+                            regionList = collectedSpawns
+                            ScriptStorage.MobRegions[mobName] = collectedSpawns
+                        end
+                    end
+                end
+                if not regionList then
                     local foundNpc = nil
                     local wsEnemies = Services.Workspace and Services.Workspace:FindFirstChild("Enemies")
                     if wsEnemies then
                         for _, cand in ipairs(wsEnemies:GetChildren()) do
-                            if cand.Name == mobName and (cand:GetAttribute("FailureCount") or 0) < 3 then
+                            if MatchesTargetMobName(cand.Name, { mobName }) and (cand:GetAttribute("FailureCount") or 0) < 3 then
                                 foundNpc = cand
                                 break
                             end
@@ -4825,7 +5330,7 @@ function sigmahub()
                         local okPos, pos = pcall(function()
                             return foundNpc:GetPivot().Position
                         end)
-                        if okPos and pos then
+                        if okPos and pos and pos.Magnitude > 50 then
                             regionList = { pos }
                         end
                     end
@@ -4863,12 +5368,13 @@ function sigmahub()
                     CombatController.CurrentIndex = 1
                 end
                 chosenPos = regionList[CombatController.CurrentIndex]
-                local targetWaitPos = chosenPos + Vector3.new(0, 35, 35)
+                local chosenVec = (typeof(chosenPos) == "CFrame" and chosenPos.Position) or chosenPos
+                local targetWaitPos = chosenVec + Vector3.new(0, 28, 0)
                 if CaculateDistance(targetWaitPos) > 250 then
                     LastFound = os.time()
                 end
                 TweenController.Create(targetWaitPos)
-                if CaculateDistance(targetWaitPos) < 15 then
+                if CaculateDistance(targetWaitPos) < 35 then
                     CombatController.CurrentIndex = CombatController.CurrentIndex + 1
                 end
                 break
@@ -7530,7 +8036,7 @@ function sigmahub()
         for _, code in codesList do
             SetTask("MainTask", "Code Redeem | " .. code .. " | Redeeming...")
             local redeemResult = (Remotes.Redeem:InvokeServer(code))
-            task.wait()
+            task.wait(0.25)
             SetTask("MainTask", "Code Redeem | " .. code .. " | Status: " .. (redeemResult or "Failed"))
             if safe_getsenv(game.ReplicatedStorage.GuideModule)._G.ServerData.ExpBoost == 0 then
                 if redeemResult and string.find(redeemResult, "SUCC") then
@@ -7635,6 +8141,11 @@ function sigmahub()
         if SeaIndex ~= 2 or not (ScriptStorage and ScriptStorage.PlayerData and (ScriptStorage.PlayerData.Level or 0) >= 1500) then
             return nil
         end
+        if ScriptStorage._cachedZQuestProgress == 1 or ScriptStorage._thirdSeaUnlockedFromIndra then
+            ScriptStorage._cachedZQuestProgress = 1
+            ZQuestProgress = 1
+            return 1
+        end
         local now = os.time()
         if not forceRefresh and ScriptStorage._lastZQuestCheckAt and (now - ScriptStorage._lastZQuestCheckAt) < 5 then
             return ScriptStorage._cachedZQuestProgress
@@ -7645,11 +8156,15 @@ function sigmahub()
         ScriptStorage._lastZQuestCheckAt = now
         if okZ then
             ScriptStorage._cachedZQuestProgress = resZ
+            ZQuestProgress = resZ
             if resZ == 0 or resZ == 1 then
                 if Storage and Storage.Set and not Storage:Get("SwanDefeated") then
                     Storage:Set("SwanDefeated", true)
                     Storage:Save()
                 end
+            end
+            if resZ == 1 then
+                ScriptStorage._thirdSeaUnlockedFromIndra = true
             end
         end
         return ScriptStorage._cachedZQuestProgress
@@ -7686,19 +8201,12 @@ function sigmahub()
                 WaitForLiveSwanStream(4.0)
                 return true
             end
-            if (os.clock() - lastPortalTry) >= 1.5 then
+            if (os.clock() - lastPortalTry) >= 3.0 then
                 lastPortalTry = os.clock()
                 pcall(function()
                     Remotes.CommF_:InvokeServer("requestEntrance", swanRoomPos)
                 end)
-                pcall(function()
-                    local char = LocalPlayer and LocalPlayer.Character
-                    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-                    if hrp then
-                        hrp.CFrame = swanRoomCFrame + Vector3.new(0, 3, 0)
-                    end
-                end)
-                task.wait(0.3)
+                task.wait(0.35)
                 if CaculateDistance(swanRoomPos) <= 120 then
                     TweenController.Reset()
                     WaitForLiveSwanStream(4.0)
@@ -7710,13 +8218,6 @@ function sigmahub()
             task.wait(0.2)
         end
         TweenController.Reset()
-        pcall(function()
-            local char = LocalPlayer and LocalPlayer.Character
-            local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            if hrp and CaculateDistance(swanRoomPos) > 120 then
-                hrp.CFrame = swanRoomCFrame + Vector3.new(0, 3, 0)
-            end
-        end)
         task.wait(0.5)
         if CaculateDistance(swanRoomPos) <= 180 then
             WaitForLiveSwanStream(3.0)
@@ -7739,7 +8240,18 @@ function sigmahub()
                 or (typeof(CheckItem) == "function" and CheckItem("Saber"))
                 or (GetMeleeTool and GetMeleeTool("Saber"))
             if playerLevel >= 200 and not hasSaber and (Config.Items.Saber == nil or Config.Items.Saber == true) then
-                return true, "Saber"
+                local readyForItemGrind = typeof(IsGodhumanAndMaxLevelReady) == "function" and IsGodhumanAndMaxLevelReady()
+                if playerLevel < 700 or readyForItemGrind then
+                    return true, "Saber"
+                end
+                local saberStepNow = FunctionsHandler
+                    and FunctionsHandler.Saber
+                    and FunctionsHandler.Saber.Methods
+                    and FunctionsHandler.Saber.Methods.Refresh
+                    and FunctionsHandler.Saber.Methods.Refresh:Call()
+                if saberStepNow then
+                    return true, "Saber"
+                end
             end
 
             if Config.Items.AutoFullyMelees then
@@ -7867,13 +8379,15 @@ function sigmahub()
     FunctionsHandler.LevelFarm:RegisterMethod("Start", function(farmMode)
         if SeaIndex == 3 and not ShouldSaveBonesForSoulGuitar() then
             local boneCount = (ScriptStorage.Backpack.Bones and ScriptStorage.Backpack.Bones.Count) or 0
-            if boneCount >= 50 and os.time() > (BonesCooldown or 0) then
+            local nowSecBones = os.time()
+            if boneCount >= 50 and nowSecBones > (BonesCooldown or 0) and (nowSecBones - (ScriptStorage._lastBonesCheckAt or 0)) >= 8 then
+                ScriptStorage._lastBonesCheckAt = nowSecBones
                 local boneStatus, _, _, cooldownText = Remotes.CommF_:InvokeServer("Bones", "Check")
                 DebugLog("Bone State", boneStatus, "Message", cooldownText)
                 if tonumber(boneStatus or 1) == 0 and cooldownText then
                     local timeParts = Split(cooldownText, ":")
                     local cooldownWait = ((tonumber(timeParts[1] or 0) * 60) + tonumber(timeParts[2] or 0)) * 60
-                    BonesCooldown = os.time() + cooldownWait
+                    BonesCooldown = os.time() + math.max(cooldownWait, 300)
                     DebugLog("Next Bones Roll in:", cooldownWait, "seconds")
                 else
                     DebugLog("Rolling Bones for materials...")
@@ -7969,13 +8483,29 @@ function sigmahub()
                     Storage:Save()
                 end
                 if SeaIndex == 3 then
-                    local gotGodhuman = VerifyAndEquipGodhumanAtNpc()
-                    if not gotGodhuman and not HasOwnedGodhuman() then
-                        ScriptStorage._godhumanCheckCooldown = os.time() + 60
+                    pcall(RefreshPlayerData)
+                    local curBeli = (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Beli) or 0
+                    local curFrags = (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Fragments) or 0
+                    local hasBuyCurrency = curBeli >= 5000000 and curFrags >= 5000
+                    if hasBuyCurrency and ScriptStorage._godhumanMissingCurrency then
+                        ScriptStorage._godhumanMissingCurrency = nil
+                        ScriptStorage._godhumanCheckCooldown = nil
                     end
-                    GodHumanFlag = false
-                    if gotGodhuman then
-                        return true
+                    local nowSecGh = os.time()
+                    local onGhCooldown = ScriptStorage._godhumanCheckCooldown and nowSecGh < ScriptStorage._godhumanCheckCooldown
+                    local skipGhForCurrency = (not hasBuyCurrency)
+                        and (ScriptStorage._checkedGodhumanNpcThisSession or ScriptStorage._godhumanMissingCurrency)
+                    if not onGhCooldown and not skipGhForCurrency then
+                        local gotGodhuman = VerifyAndEquipGodhumanAtNpc()
+                        if not gotGodhuman and not HasOwnedGodhuman() then
+                            ScriptStorage._godhumanCheckCooldown = os.time() + 60
+                        end
+                        GodHumanFlag = false
+                        if gotGodhuman then
+                            return true
+                        end
+                    else
+                        GodHumanFlag = false
                     end
                 else
                     GodHumanFlag = false
@@ -7984,11 +8514,12 @@ function sigmahub()
         end
 
         local prioritizeGh = (typeof(ShouldPrioritizeGodhuman) == "function" and ShouldPrioritizeGodhuman())
+        local readyForItemGrind = (typeof(IsGodhumanAndMaxLevelReady) == "function" and IsGodhumanAndMaxLevelReady())
         local hasSaberItem = (ScriptStorage.Backpack and ScriptStorage.Backpack.Saber)
             or (typeof(CheckItem) == "function" and CheckItem("Saber"))
             or (GetMeleeTool and GetMeleeTool("Saber") ~= nil)
         if playerLevel >= 200 and not hasSaberItem and (Config.Items.Saber == nil or Config.Items.Saber == true) then
-            if SeaIndex ~= 1 then
+            if SeaIndex ~= 1 and readyForItemGrind then
                 if not IsFarmingMaterialOrItemInSea(SeaIndex) then
                     if (os.time() - (LastTravel or 0) > 15) then
                         LastTravel = os.time()
@@ -8074,17 +8605,23 @@ function sigmahub()
             SetTask("MainTask", "Fragments Farming | Cake Prince & Dough King")
             if
                 ScriptStorage.Tools["Sweet Chalice"]
+                and not ScriptStorage._cakeSpawnerLoopActive
                 and (not lastCakePrinceSpawn or os.time() - lastCakePrinceSpawn > 10)
             then
+                ScriptStorage._cakeSpawnerLoopActive = true
                 task.spawn(function()
                     while
-                        not ScriptStorage.Enemies["Dough King"]
-                        and task.wait()
+                        IsSessionActive()
+                        and not ScriptStorage.Enemies["Dough King"]
                         and ScriptStorage.Tools["Sweet Chalice"]
                     do
                         lastCakePrinceSpawn = os.time()
-                        Remotes.CommF_:InvokeServer("CakePrinceSpawner")
+                        pcall(function()
+                            Remotes.CommF_:InvokeServer("CakePrinceSpawner")
+                        end)
+                        task.wait(2.5)
                     end
+                    ScriptStorage._cakeSpawnerLoopActive = false
                 end)
             end
             CombatController.Attack({ "Head Baker", "Baking Staff", "Cookie Crafter", "Cake Guard" })
@@ -8094,7 +8631,13 @@ function sigmahub()
                     if not string.find(tostring(questTitle or ""), "Cookie") then
                         QuestManager.AbandonQuest()
                     else
-                        Remotes.CommF_:InvokeServer("CakePrinceSpawner")
+                        local nowClk = os.clock()
+                        if not ScriptStorage._lastCakeSpawnerAt or (nowClk - ScriptStorage._lastCakeSpawnerAt) >= 3.0 then
+                            ScriptStorage._lastCakeSpawnerAt = nowClk
+                            pcall(function()
+                                Remotes.CommF_:InvokeServer("CakePrinceSpawner")
+                            end)
+                        end
                         return
                     end
                 else
@@ -8104,14 +8647,18 @@ function sigmahub()
                     if cakeNpcCFrame then
                         TweenController.Create(cakeNpcCFrame + Vector3.new(0, 5, 3))
                         if CalculateDistance(cakeNpcCFrame) < 10 then
-                            task.wait(1)
+                            task.wait(0.6)
                         else
                             return
                         end
                     else
                         Report("Không tìm thấy NPC Cake Quest Giver 1 tại Đảo Bánh!", "CẢNH BÁO NPC")
                     end
-                    QuestManager.StartQuest("CakeQuest1", 1)
+                    local nowClk = os.clock()
+                    if not ScriptStorage._cakeQuestClaimAt or (nowClk - ScriptStorage._cakeQuestClaimAt) >= 3.0 then
+                        ScriptStorage._cakeQuestClaimAt = nowClk
+                        QuestManager.StartQuest("CakeQuest1", 1)
+                    end
                     return
                 end
             end
@@ -8442,8 +8989,17 @@ function sigmahub()
     end)
     FunctionsHandler.Saber:RegisterMethod("GetQuestplates", function()
         local cachedPlates = FunctionsHandler.Saber:Get("QuestplatesCache")
-        if cachedPlates and #cachedPlates > 0 then
-            return cachedPlates
+        if type(cachedPlates) == "table" and #cachedPlates >= 5 then
+            local allValid = true
+            for _, p in ipairs(cachedPlates) do
+                if not p or not p.Parent or not p:FindFirstChild("Button") then
+                    allValid = false
+                    break
+                end
+            end
+            if allValid then
+                return cachedPlates
+            end
         end
         local wsMap = Services.Workspace and Services.Workspace:FindFirstChild("Map")
         local jungleMap = wsMap and wsMap:FindFirstChild("Jungle")
@@ -8455,8 +9011,11 @@ function sigmahub()
                     table.insert(plates, child)
                 end
             end
+            table.sort(plates, function(a, b)
+                return tostring(a.Name) < tostring(b.Name)
+            end)
         end
-        if #plates > 0 then
+        if #plates >= 5 then
             FunctionsHandler.Saber:Set("QuestplatesCache", plates)
         end
         return plates
@@ -8475,22 +9034,75 @@ function sigmahub()
             return FunctionsHandler.Saber.Methods.Start:Call()
         else
             if step == 1 then
+                local jungleCenter = CFrame.new(-1612, 36, 148)
                 local plates = FunctionsHandler.Saber.Methods.GetQuestplates:Call()
-                for idx, plate in plates do
-                    SetTask("MainTask", "Saber Quest | Quest Plates | Touching " .. idx .. "/5")
-                    while CaculateDistance(plate.Button.CFrame) > 20 do
-                        task.wait()
-                        TweenController.Create(plate.Button.CFrame)
+                if #plates < 5 then
+                    SetTask("MainTask", "Saber Quest | Quest Plates | Bay tới Jungle tìm 5 nút")
+                    local streamDeadline = os.clock() + 30
+                    while #plates < 5 and getgenv().AutoKaitun and not _G.Stop and CheckIsPlayerAlive(LocalPlayer) and os.clock() < streamDeadline do
+                        TweenController.Create(jungleCenter)
+                        task.wait(0.25)
+                        plates = FunctionsHandler.Saber.Methods.GetQuestplates:Call()
+                        if CaculateDistance(jungleCenter) <= 45 and #plates >= 5 then
+                            break
+                        end
                     end
-                    task.wait(1)
+                    TweenController.Reset()
                 end
+                for idx, plate in ipairs(plates) do
+                    local btn = plate and plate:FindFirstChild("Button")
+                    if btn and btn:IsA("BasePart") then
+                        SetTask("MainTask", "Saber Quest | Quest Plates | Touching " .. idx .. "/" .. tostring(#plates))
+                        local flyDeadline = os.clock() + 35
+                        while getgenv().AutoKaitun and not _G.Stop and CheckIsPlayerAlive(LocalPlayer) and os.clock() < flyDeadline do
+                            local distToBtn = CaculateDistance(btn.Position)
+                            if distToBtn <= 5 then
+                                break
+                            end
+                            TweenController.Create(btn.CFrame + Vector3.new(0, 2, 0))
+                            task.wait(0.12)
+                        end
+                        TweenController.Reset()
+                        if getgenv().AutoKaitun and not _G.Stop and CheckIsPlayerAlive(LocalPlayer) and CaculateDistance(btn.Position) <= 12 then
+                            local char = LocalPlayer and LocalPlayer.Character
+                            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                            if hrp then
+                                pcall(function()
+                                    hrp.AssemblyLinearVelocity = Vector3.zero
+                                    hrp.CFrame = btn.CFrame + Vector3.new(0, 1.5, 0)
+                                end)
+                                FirePortalTouch(hrp, btn)
+                            end
+                            task.wait(0.35)
+                            if char and char.Parent and hrp and hrp.Parent then
+                                FirePortalTouch(hrp, btn)
+                            end
+                        end
+                        task.wait(0.25)
+                    end
+                end
+                ScriptStorage._saberProgAt = 0
+                ScriptStorage._saberProgCache = nil
+                FunctionsHandler.Saber.Methods.Refresh:Call()
             elseif step == 2 then
                 SetTask("MainTask", "Saber Quest | Torch Puzzle | Using Torch")
+                if (os.clock() - (ScriptStorage._saberStep2At or 0)) < 2.2 then
+                    task.wait(0.4)
+                    return
+                end
+                ScriptStorage._saberStep2At = os.clock()
                 Remotes.CommF_:InvokeServer("ProQuestProgress", "GetTorch")
                 task.wait(1)
                 Remotes.CommF_:InvokeServer("ProQuestProgress", "DestroyTorch")
+                ScriptStorage._saberProgAt = 0
+                ScriptStorage._saberProgCache = nil
             elseif step == 3 then
                 SetTask("MainTask", "Saber Quest | Sick Man | Helping with Cup")
+                if (os.clock() - (ScriptStorage._saberStep3At or 0)) < 2.0 then
+                    task.wait(0.5)
+                    return
+                end
+                ScriptStorage._saberStep3At = os.clock()
                 Remotes.CommF_:InvokeServer("ProQuestProgress", "GetCup")
                 if ScriptStorage.Tools.Cup then
                     FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call("Cup")
@@ -8501,16 +9113,33 @@ function sigmahub()
                     end
                 end
                 Remotes.CommF_:InvokeServer("ProQuestProgress", "SickMan")
+                ScriptStorage._saberProgAt = 0
+                ScriptStorage._saberProgCache = nil
             elseif step == 4 then
                 SetTask("MainTask", "Saber Quest | Rich Son | Getting Information")
+                if (os.clock() - (ScriptStorage._saberStep4At or 0)) < 2.0 then
+                    task.wait(0.4)
+                    return
+                end
+                ScriptStorage._saberStep4At = os.clock()
                 Remotes.CommF_:InvokeServer("ProQuestProgress", "RichSon")
+                ScriptStorage._saberProgAt = 0
+                ScriptStorage._saberProgCache = nil
             elseif step == 5 then
                 SetTask("MainTask", "Saber Quest | Mob Leader | Defeating Boss")
                 CombatController.Attack("Mob Leader")
             elseif step == 6 then
                 SetTask("MainTask", "Saber Quest | Relic | Placing at Location")
+                if (os.clock() - (ScriptStorage._saberStep6At or 0)) < 2.0 then
+                    task.wait(0.4)
+                    return
+                end
+                ScriptStorage._saberStep6At = os.clock()
                 Remotes.CommF_:InvokeServer("ProQuestProgress", "RichSon")
+                task.wait(0.25)
                 Remotes.CommF_:InvokeServer("ProQuestProgress", "PlaceRelic")
+                ScriptStorage._saberProgAt = 0
+                ScriptStorage._saberProgCache = nil
             elseif step == 7 then
                 local saberBoss = ScriptStorage.Enemies["Saber Expert"]
                     or (Services.Workspace.Enemies and Services.Workspace.Enemies:FindFirstChild("Saber Expert"))
@@ -8533,7 +9162,17 @@ function sigmahub()
             end
         end
     end)
-    Remotes.RefreshQuestPro.OnClientEvent:Connect(FunctionsHandler.Saber.Methods.Refresh.Callback)
+    if ScriptStorage.Connections.RefreshQuestPro then
+        pcall(function()
+            ScriptStorage.Connections.RefreshQuestPro:Disconnect()
+        end)
+    end
+    ScriptStorage.Connections.RefreshQuestPro = Remotes.RefreshQuestPro.OnClientEvent:Connect(function(...)
+        if not IsCurrentSession() then
+            return
+        end
+        return FunctionsHandler.Saber.Methods.Refresh.Callback(...)
+    end)
     MeleeLastCursor = 1
     FirstCall = true
     CanPurchase = {}
@@ -8924,39 +9563,58 @@ function sigmahub()
             SetTask("MainTask", "Second Sea Quest | Detective | Talking to NPC")
             FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call("Key")
             TweenController.Create(CFrame.new(1347.7124, 37.3751602, -1325.6488))
-            Remotes.CommF_:InvokeServer("DressrosaQuestProgress", "Detective")
-            Remotes.CommF_:InvokeServer("DressrosaQuestProgress", "Detective")
-            task.wait(1)
-            Remotes.CommF_:InvokeServer("DressrosaQuestProgress", "UseKey")
+            if (os.clock() - (ScriptStorage._secondSeaDetectiveAt or 0)) >= 2.0 then
+                ScriptStorage._secondSeaDetectiveAt = os.clock()
+                Remotes.CommF_:InvokeServer("DressrosaQuestProgress", "Detective")
+                task.wait(0.4)
+                Remotes.CommF_:InvokeServer("DressrosaQuestProgress", "UseKey")
+            else
+                task.wait(0.3)
+            end
         elseif step == 2 then
-            Remotes.CommF_:InvokeServer("DressrosaQuestProgress", "Detective")
-            Remotes.CommF_:InvokeServer("DressrosaQuestProgress", "Detective")
-            task.wait(1)
-            Remotes.CommF_:InvokeServer("DressrosaQuestProgress", "UseKey")
+            if (os.clock() - (ScriptStorage._secondSeaDetectiveAt or 0)) >= 2.5 then
+                ScriptStorage._secondSeaDetectiveAt = os.clock()
+                Remotes.CommF_:InvokeServer("DressrosaQuestProgress", "Detective")
+                task.wait(0.4)
+                Remotes.CommF_:InvokeServer("DressrosaQuestProgress", "UseKey")
+            end
             SetTask("MainTask", "Second Sea Quest | Ice Admiral | Defeating Boss")
             local wsEnemies = Services.Workspace and Services.Workspace:FindFirstChild("Enemies")
-            local iceAdmiral = wsEnemies and wsEnemies:FindFirstChild("Ice Admiral")
+            local rsFolder = Services.ReplicatedStorage
+            local iceAdmiral = (wsEnemies and wsEnemies:FindFirstChild("Ice Admiral"))
+                or (rsFolder and rsFolder:FindFirstChild("Ice Admiral"))
             if iceAdmiral and iceAdmiral:FindFirstChild("Humanoid") and iceAdmiral.Humanoid.Health > 0 then
-                while
-                    iceAdmiral.Parent
-                    and iceAdmiral:FindFirstChild("Humanoid")
-                    and iceAdmiral.Humanoid.Health > 0
-                    and not _G.Stop
-                do
-                    local root = iceAdmiral:FindFirstChild("HumanoidRootPart")
-                    if not root then
-                        break
+                if wsEnemies and not iceAdmiral:IsDescendantOf(wsEnemies) then
+                    local iceRoot = iceAdmiral:FindFirstChild("HumanoidRootPart")
+                    local icePos = (iceRoot and iceRoot.Position) or Vector3.new(1347.7124, 37.3751602, -1325.6488)
+                    local flyLimit = os.clock() + 30
+                    while getgenv().AutoKaitun and not _G.Stop and CheckIsPlayerAlive(LocalPlayer) and os.clock() < flyLimit do
+                        local wsLive = wsEnemies:FindFirstChild("Ice Admiral")
+                        if wsLive and wsLive:FindFirstChild("Humanoid") and wsLive.Humanoid.Health > 0 then
+                            iceAdmiral = wsLive
+                            break
+                        end
+                        TweenController.Create(icePos + Vector3.new(0, 15, 0))
+                        task.wait(0.2)
                     end
-                    TweenController.Create(root.CFrame + Vector3.new(0, 35, 0))
-                    if CaculateDistance(root.Position) < 150 then
-                        FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call(
-                            ScriptStorage.ForceToUseSword and "Sword" or "Melee"
-                        )
-                        AttackModule:Attack(iceAdmiral)
-                    end
-                    task.wait()
+                    TweenController.Reset()
                 end
-                if not (typeof(IsFarmingMaterialOrItemInSea) == "function" and IsFarmingMaterialOrItemInSea(1)) then
+                if wsEnemies and iceAdmiral:IsDescendantOf(wsEnemies) and iceAdmiral:FindFirstChild("Humanoid") and iceAdmiral.Humanoid.Health > 0 then
+                    CombatController.Attack("Ice Admiral", nil, nil, nil, { TargetInstance = iceAdmiral })
+                end
+                ScriptStorage._dressrosaProgAt = 0
+                local killedNow = not (iceAdmiral.Parent and iceAdmiral:FindFirstChild("Humanoid") and iceAdmiral.Humanoid.Health > 0)
+                if not killedNow then
+                    local okCheck, resCheck = pcall(function()
+                        return Remotes.CommF_:InvokeServer("DressrosaQuestProgress")
+                    end)
+                    if okCheck and type(resCheck) == "table" then
+                        ScriptStorage._dressrosaProgCache = resCheck
+                        ScriptStorage._dressrosaProgAt = os.time()
+                        killedNow = resCheck.KilledIceBoss == true
+                    end
+                end
+                if killedNow and CheckIsPlayerAlive(LocalPlayer) and not (typeof(IsFarmingMaterialOrItemInSea) == "function" and IsFarmingMaterialOrItemInSea(1)) then
                     if (os.time() - (LastTravel or 0) > 15) then
                         LastTravel = os.time()
                         Remotes.CommF_:InvokeServer("TravelDressrosa")
@@ -9068,11 +9726,18 @@ function sigmahub()
             end
         elseif step == 2 then
             SetTask("MainTask", "Bartilo Quest | Jeremy | Defeating Boss")
+            if (os.clock() - (ScriptStorage._bartiloTalkStep2At or 0)) >= 6 then
+                ScriptStorage._bartiloTalkStep2At = os.clock()
+                pcall(function()
+                    Remotes.CommF_:InvokeServer("BartiloQuestProgress", "Bartilo")
+                end)
+            end
             local wsEnemies = Services.Workspace and Services.Workspace:FindFirstChild("Enemies")
             local jeremy = wsEnemies and wsEnemies:FindFirstChild("Jeremy")
             if jeremy and jeremy:FindFirstChild("Humanoid") and jeremy.Humanoid.Health > 0 then
                 ScriptStorage._jeremyMissingSince = nil
                 CombatController.Attack("Jeremy")
+                ScriptStorage._bartiloColosseumAt = 0
             else
                 local jeremyCFrame = CFrame.new(2316, 460, 786)
                 if CaculateDistance(jeremyCFrame) > 120 then
@@ -9099,6 +9764,22 @@ function sigmahub()
             end
         elseif step == 3 then
             SetTask("MainTask", "Bartilo Quest | Colosseum | Solving Riddle")
+            LocalPlayer = game.Players.LocalPlayer
+            if not CheckIsPlayerAlive(LocalPlayer) then
+                TweenController.Reset()
+                SetTask("SubTask", "Bartilo Quest | Colosseum | Chờ hồi sinh...")
+                AwaitUntilPlayerLoaded(LocalPlayer)
+                task.wait(0.8)
+                return
+            end
+
+            if (os.clock() - (ScriptStorage._bartiloTalkStep3At or 0)) >= 30 then
+                ScriptStorage._bartiloTalkStep3At = os.clock()
+                pcall(function()
+                    Remotes.CommF_:InvokeServer("BartiloQuestProgress", "Bartilo")
+                end)
+            end
+
             local puzzleEntryCFrame = CFrame.new(
                 -1837.46155,
                 44.2921753,
@@ -9113,32 +9794,452 @@ function sigmahub()
                 -2.55538502e-22,
                 0.999881566
             )
-            if CaculateDistance(puzzleEntryCFrame) > 10 then
-                alert("Bartilo Quest", "Moving to puzzle location...")
-                TweenController.Create(puzzleEntryCFrame)
-            else
-                LocalPlayer = game.Players.LocalPlayer
-                local puzzleCframes = {
-                    CFrame.new(-1836.0, 11, 1714),
-                    CFrame.new(-1850.49329, 13.1789551, 1750.89685),
-                    CFrame.new(-1858.87305, 19.3777466, 1712.01807),
-                    CFrame.new(-1803.94324, 16.5789185, 1750.89685),
-                    CFrame.new(-1858.55835, 16.8604317, 1724.79541),
-                    CFrame.new(-1869.54224, 15.987854, 1681.00659),
-                    CFrame.new(-1800.0979, 16.4978027, 1684.52368),
-                    CFrame.new(-1819.26343, 14.795166, 1717.90625),
-                    CFrame.new(-1813.51843, 14.8604736, 1724.79541),
-                }
-                for stepIdx, plateCf in ipairs(puzzleCframes) do
-                    local hrp = LocalPlayer and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-                    if not hrp then
-                        break
-                    end
-                    hrp.CFrame = plateCf
-                    if stepIdx < #puzzleCframes then
-                        task.wait(stepIdx == 1 and 0.5 or 1)
+            local roomCenterPos = Vector3.new(-1836.0, 12.5, 1714.0)
+            local roomCenterCf = CFrame.new(roomCenterPos)
+            local plateCframes = {
+                CFrame.new(-1850.49329, 13.1789551, 1750.89685),
+                CFrame.new(-1858.87305, 19.3777466, 1712.01807),
+                CFrame.new(-1803.94324, 16.5789185, 1750.89685),
+                CFrame.new(-1858.55835, 16.8604317, 1724.79541),
+                CFrame.new(-1869.54224, 15.987854, 1681.00659),
+                CFrame.new(-1800.0979, 16.4978027, 1684.52368),
+                CFrame.new(-1819.26343, 14.795166, 1717.90625),
+                CFrame.new(-1813.51843, 14.8604736, 1724.79541),
+            }
+
+            local function IsInsideColosseumPuzzleRoom(pos)
+                return pos
+                    and pos.X >= -1885 and pos.X <= -1785
+                    and pos.Y >= 4 and pos.Y <= 30
+                    and pos.Z >= 1670 and pos.Z <= 1765
+            end
+
+            local function GetMyHrp()
+                local char = LocalPlayer and LocalPlayer.Character
+                return char and char:FindFirstChild("HumanoidRootPart")
+            end
+
+            local function SetCharacterCanTouch(enabled)
+                local char = LocalPlayer and LocalPlayer.Character
+                if not char then
+                    return
+                end
+                for _, desc in ipairs(char:GetDescendants()) do
+                    if desc:IsA("BasePart") then
+                        pcall(function()
+                            desc.CanTouch = enabled
+                        end)
                     end
                 end
+            end
+
+            local hrpNow = GetMyHrp()
+            if not hrpNow then
+                return
+            end
+
+            if not IsInsideColosseumPuzzleRoom(hrpNow.Position) and CaculateDistance(puzzleEntryCFrame) > 10 then
+                if (os.clock() - (ScriptStorage._bartiloMoveAlertAt or 0)) >= 15 then
+                    ScriptStorage._bartiloMoveAlertAt = os.clock()
+                    alert("Bartilo Quest", "Moving to puzzle location...")
+                end
+                SetTask("SubTask", "Bartilo Quest | Đang bay tới Colosseum...")
+                local travelDeadline = os.clock() + 45
+                while getgenv().AutoKaitun and not _G.Stop and CheckIsPlayerAlive(LocalPlayer) and os.clock() < travelDeadline do
+                    hrpNow = GetMyHrp()
+                    if not hrpNow or IsInsideColosseumPuzzleRoom(hrpNow.Position) or CaculateDistance(puzzleEntryCFrame) <= 10 then
+                        break
+                    end
+                    if getgenv().__KaitunSafetyPauseUntil and os.clock() < getgenv().__KaitunSafetyPauseUntil then
+                        SetTask("SubTask", "Bartilo Quest | Chờ đồng bộ vị trí...")
+                    else
+                        SetTask("SubTask", "Bartilo Quest | Đang bay tới Colosseum...")
+                        TweenController.Create(puzzleEntryCFrame)
+                    end
+                    task.wait(0.15)
+                end
+                TweenController.Reset()
+                hrpNow = GetMyHrp()
+                if not CheckIsPlayerAlive(LocalPlayer) or _G.Stop or not getgenv().AutoKaitun then
+                    return
+                end
+                if not hrpNow or (not IsInsideColosseumPuzzleRoom(hrpNow.Position) and CaculateDistance(puzzleEntryCFrame) > 12) then
+                    return
+                end
+            end
+
+            local function MoveToSafeCFrame(targetCf, maxActiveSeconds, allowTouchDuringMove)
+                if not allowTouchDuringMove then
+                    SetCharacterCanTouch(false)
+                end
+                local activeMoved = 0
+                local lastTick = os.clock()
+                while getgenv().AutoKaitun and not _G.Stop and CheckIsPlayerAlive(LocalPlayer) do
+                    local nowClk = os.clock()
+                    local dt = nowClk - lastTick
+                    lastTick = nowClk
+                    if CaculateDistance(targetCf) <= 3.5 then
+                        break
+                    end
+                    if getgenv().__KaitunSafetyPauseUntil and nowClk < getgenv().__KaitunSafetyPauseUntil then
+                        task.wait(0.2)
+                    else
+                        activeMoved = activeMoved + dt
+                        if activeMoved >= (maxActiveSeconds or 12) then
+                            break
+                        end
+                        TweenController.Create(targetCf, true)
+                        task.wait(0.1)
+                    end
+                end
+                TweenController.Reset()
+                local curHrp = GetMyHrp()
+                if curHrp and CheckIsPlayerAlive(LocalPlayer) then
+                    pcall(function()
+                        curHrp.AssemblyLinearVelocity = Vector3.zero
+                        curHrp.AssemblyAngularVelocity = Vector3.zero
+                        if CaculateDistance(targetCf) <= 10 and CaculateDistance(targetCf) > 3.5 then
+                            curHrp.CFrame = CFrame.new(targetCf.Position)
+                        end
+                    end)
+                end
+                SetCharacterCanTouch(true)
+                return CheckIsPlayerAlive(LocalPlayer) and not _G.Stop and getgenv().AutoKaitun and CaculateDistance(targetCf) <= 9
+            end
+
+            local function FindColosseumQuestPlatesFolder()
+                local wsMap = Services.Workspace and Services.Workspace:FindFirstChild("Map")
+                if not wsMap then
+                    return nil
+                end
+                local dressrosa = wsMap:FindFirstChild("Dressrosa")
+                if dressrosa then
+                    local direct = dressrosa:FindFirstChild("QuestPlates")
+                    if direct then
+                        return direct
+                    end
+                    local nested = dressrosa:FindFirstChild("QuestPlates", true)
+                    if nested then
+                        return nested
+                    end
+                end
+                local colosseum = wsMap:FindFirstChild("Colosseum")
+                if colosseum then
+                    local direct = colosseum:FindFirstChild("QuestPlates") or colosseum:FindFirstChild("Plates")
+                    if direct then
+                        return direct
+                    end
+                end
+                return wsMap:FindFirstChild("QuestPlates", true)
+            end
+
+            local function GetObjectPosition(obj)
+                if not obj then
+                    return nil
+                end
+                local okPos, pos = pcall(function()
+                    if obj:IsA("BasePart") then
+                        return obj.Position
+                    end
+                    return obj:GetPivot().Position
+                end)
+                return okPos and pos or nil
+            end
+
+            local function GetPlateVisualPart(plateObj)
+                if not plateObj then
+                    return nil
+                end
+                if plateObj:IsA("BasePart") then
+                    return plateObj
+                end
+                for _, desc in ipairs(plateObj:GetDescendants()) do
+                    if desc:IsA("BasePart") then
+                        if desc:FindFirstChildOfClass("ClickDetector") or desc:FindFirstChildOfClass("TouchTransmitter") then
+                            return desc
+                        end
+                    end
+                end
+                return plateObj:FindFirstChildWhichIsA("BasePart", true)
+            end
+
+            local function IsPlateGreen(plateObj)
+                local part = GetPlateVisualPart(plateObj)
+                if not part then
+                    return false
+                end
+                local okCol, isGreen = pcall(function()
+                    local c = part.Color
+                    if c.G > (c.R + 0.12) and c.G > (c.B + 0.12) then
+                        return true
+                    end
+                    local bName = string.lower(tostring(part.BrickColor and part.BrickColor.Name or ""))
+                    return string.find(bName, "green", 1, true) ~= nil
+                        or string.find(bName, "lime", 1, true) ~= nil
+                        or string.find(bName, "camo", 1, true) ~= nil
+                end)
+                return okCol and isGreen == true
+            end
+
+            local function GetPlateStandCFrame(platePos)
+                if not platePos then
+                    return roomCenterCf
+                end
+                local isPillarPlate = (platePos.X >= -1826 and platePos.X <= -1807 and platePos.Z >= 1710 and platePos.Z <= 1732)
+                local offsetVec
+                if isPillarPlate then
+                    local pillarCenter = Vector3.new(-1816.4, platePos.Y, 1721.35)
+                    local awayFromPillar = Vector3.new(platePos.X - pillarCenter.X, 0, platePos.Z - pillarCenter.Z)
+                    offsetVec = (awayFromPillar.Magnitude > 0.3) and (awayFromPillar.Unit * 3.8) or Vector3.new(-3.8, 0, 0)
+                else
+                    local toCenter = Vector3.new(roomCenterPos.X - platePos.X, 0, roomCenterPos.Z - platePos.Z)
+                    offsetVec = (toCenter.Magnitude > 0.5) and (toCenter.Unit * 3.8) or Vector3.new(0, 0, 0)
+                end
+                local standPos = Vector3.new(
+                    math.clamp(platePos.X + offsetVec.X, -1878, -1793),
+                    math.clamp(platePos.Y, 9, 24),
+                    math.clamp(platePos.Z + offsetVec.Z, 1676, 1758)
+                )
+                return CFrame.new(standPos)
+            end
+
+            local function ResolvePlateTarget(questPlates, plateIdx, fallbackCf)
+                local plateObj = nil
+                if questPlates then
+                    plateObj = questPlates:FindFirstChild("Plate" .. tostring(plateIdx))
+                        or questPlates:FindFirstChild("Plate " .. tostring(plateIdx))
+                    if not plateObj then
+                        local bestDist = 11
+                        for _, child in ipairs(questPlates:GetChildren()) do
+                            local pos = GetObjectPosition(child)
+                            if pos then
+                                local dist = (pos - fallbackCf.Position).Magnitude
+                                if dist < bestDist then
+                                    local isClosest = true
+                                    for otherIdx, otherCf in ipairs(plateCframes) do
+                                        if otherIdx ~= plateIdx and (pos - otherCf.Position).Magnitude <= dist then
+                                            isClosest = false
+                                            break
+                                        end
+                                    end
+                                    if isClosest then
+                                        bestDist = dist
+                                        plateObj = child
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+                local livePos = GetObjectPosition(plateObj) or fallbackCf.Position
+                return plateObj, livePos, GetPlateStandCFrame(livePos)
+            end
+
+            local function ActivatePlateOnce(curHrp, plateObj, platePos, useTouchFallback)
+                local cd = nil
+                local touchPart = nil
+                if plateObj then
+                    if plateObj:IsA("ClickDetector") then
+                        cd = plateObj
+                    else
+                        cd = plateObj:FindFirstChildOfClass("ClickDetector") or plateObj:FindFirstChildWhichIsA("ClickDetector", true)
+                    end
+                    local vis = GetPlateVisualPart(plateObj)
+                    if vis and vis:FindFirstChildOfClass("TouchTransmitter") then
+                        touchPart = vis
+                    elseif plateObj:IsA("BasePart") and plateObj:FindFirstChildOfClass("TouchTransmitter") then
+                        touchPart = plateObj
+                    else
+                        local tt = plateObj:FindFirstChildWhichIsA("TouchTransmitter", true)
+                        if tt and tt.Parent and tt.Parent:IsA("BasePart") then
+                            touchPart = tt.Parent
+                        end
+                    end
+                elseif platePos then
+                    pcall(function()
+                        for _, part in ipairs(workspace:GetPartBoundsInRadius(platePos, 5)) do
+                            if part:IsA("BasePart") then
+                                local foundCd = part:FindFirstChildOfClass("ClickDetector")
+                                    or (part.Parent and part.Parent:FindFirstChildOfClass("ClickDetector"))
+                                if foundCd then
+                                    cd = foundCd
+                                    break
+                                end
+                                if not touchPart and part:FindFirstChildOfClass("TouchTransmitter") then
+                                    touchPart = part
+                                end
+                            end
+                        end
+                    end)
+                end
+
+                if cd and typeof(fireclickdetector) == "function" and not useTouchFallback then
+                    pcall(fireclickdetector, cd)
+                    return true
+                end
+                if touchPart and curHrp and typeof(firetouchinterest) == "function" then
+                    pcall(firetouchinterest, curHrp, touchPart, 0)
+                    task.wait(0.06)
+                    pcall(firetouchinterest, curHrp, touchPart, 1)
+                    return true
+                end
+                if cd and typeof(fireclickdetector) == "function" then
+                    pcall(fireclickdetector, cd)
+                    return true
+                end
+                return false
+            end
+
+            SetTask("SubTask", "Bartilo Quest | Đang vào phòng giải đố Colosseum...")
+            if CaculateDistance(roomCenterCf) > 8 then
+                MoveToSafeCFrame(roomCenterCf, 12, false)
+                task.wait(0.35)
+            end
+
+            local questPlates = FindColosseumQuestPlatesFolder()
+            if not questPlates then
+                for _ = 1, 10 do
+                    task.wait(0.25)
+                    questPlates = FindColosseumQuestPlatesFolder()
+                    if questPlates then
+                        break
+                    end
+                end
+            end
+
+            local resolvedPlates = {}
+            local hasOutOfOrderGreen = false
+            local seenGrey = false
+            local contiguousGreenCount = 0
+            for idx, fallbackCf in ipairs(plateCframes) do
+                local pObj, pPos, standCf = ResolvePlateTarget(questPlates, idx, fallbackCf)
+                local green = IsPlateGreen(pObj)
+                if green then
+                    if seenGrey then
+                        hasOutOfOrderGreen = true
+                    else
+                        contiguousGreenCount = contiguousGreenCount + 1
+                    end
+                else
+                    seenGrey = true
+                end
+                resolvedPlates[idx] = {
+                    obj = pObj,
+                    pos = pPos,
+                    standCf = standCf,
+                }
+            end
+
+            local startIdx = 1
+            if not hasOutOfOrderGreen and contiguousGreenCount > 0 and contiguousGreenCount <= #plateCframes then
+                startIdx = contiguousGreenCount + 1
+            end
+
+            local allPlatesCompleted = (startIdx > #plateCframes)
+            if not allPlatesCompleted then
+                allPlatesCompleted = true
+                for plateIdx = startIdx, #plateCframes do
+                    if _G.Stop or not getgenv().AutoKaitun or not CheckIsPlayerAlive(LocalPlayer) then
+                        allPlatesCompleted = false
+                        break
+                    end
+                    local info = resolvedPlates[plateIdx]
+                    SetTask("SubTask", "Bartilo Quest | Kích hoạt ký tự " .. tostring(plateIdx) .. "/" .. tostring(#plateCframes))
+
+                    if info.obj and IsPlateGreen(info.obj) and not hasOutOfOrderGreen then
+                        -- Đã sáng xanh đúng thứ tự rồi thì bỏ qua, không bấm lại tránh bị reset
+                    else
+                        if not MoveToSafeCFrame(info.standCf, 12, false) then
+                            allPlatesCompleted = false
+                            break
+                        end
+                        local curHrp = GetMyHrp()
+                        if not curHrp then
+                            allPlatesCompleted = false
+                            break
+                        end
+
+                        ActivatePlateOnce(curHrp, info.obj, info.pos, false)
+
+                        if info.obj then
+                            local confirmed = false
+                            for _ = 1, 7 do
+                                task.wait(0.08)
+                                if IsPlateGreen(info.obj) then
+                                    confirmed = true
+                                    break
+                                end
+                            end
+                            -- Nếu lúc đầu có ký tự sáng sai thứ tự (VD đang kẹt 1 ô xanh), lần bấm đầu sẽ reset hết về xám -> bấm lại 1 lần nữa
+                            if not confirmed and plateIdx == 1 and hasOutOfOrderGreen then
+                                hasOutOfOrderGreen = false
+                                task.wait(0.15)
+                                curHrp = GetMyHrp()
+                                if curHrp then
+                                    ActivatePlateOnce(curHrp, info.obj, info.pos, false)
+                                    for _ = 1, 7 do
+                                        task.wait(0.08)
+                                        if IsPlateGreen(info.obj) then
+                                            confirmed = true
+                                            break
+                                        end
+                                    end
+                                end
+                            end
+                            -- Thử fallback touch nếu ClickDetector không phản hồi
+                            if not confirmed then
+                                curHrp = GetMyHrp()
+                                if curHrp then
+                                    ActivatePlateOnce(curHrp, info.obj, info.pos, true)
+                                    for _ = 1, 6 do
+                                        task.wait(0.08)
+                                        if IsPlateGreen(info.obj) then
+                                            confirmed = true
+                                            break
+                                        end
+                                    end
+                                end
+                            end
+                            if not confirmed then
+                                allPlatesCompleted = false
+                                break
+                            end
+                        else
+                            task.wait(0.45)
+                        end
+                    end
+                end
+            end
+
+            if CheckIsPlayerAlive(LocalPlayer) and not _G.Stop and getgenv().AutoKaitun then
+                MoveToSafeCFrame(roomCenterCf, 8, false)
+            end
+            SetCharacterCanTouch(true)
+            TweenController.Reset()
+
+            if allPlatesCompleted then
+                task.wait(0.5)
+                pcall(function()
+                    Remotes.CommF_:InvokeServer("BartiloQuestProgress", "Bartilo")
+                end)
+                ScriptStorage._bartiloColosseumAt = 0
+                local okAfter, resAfter = pcall(function()
+                    return Remotes.CommF_:InvokeServer("BartiloQuestProgress")
+                end)
+                if okAfter and type(resAfter) == "table" then
+                    ScriptStorage._bartiloColosseumCache = resAfter
+                    ScriptStorage._bartiloColosseumAt = os.time()
+                    if resAfter.DidPlates then
+                        ScriptStorage._lastBartiloCheckForTrevorAt = 0
+                        pcall(RefreshInventory)
+                        alert("Bartilo Quest", "Đã hoàn thành giải đố Colosseum!")
+                    else
+                        task.wait(1.0)
+                    end
+                end
+            else
+                ScriptStorage._bartiloColosseumAt = 0
+                task.wait(0.8)
             end
         end
     end)
@@ -9165,18 +10266,29 @@ function sigmahub()
         return true
     end)
     FunctionsHandler.EvoRace:RegisterMethod("Start", function()
-        Remotes.CommF_:InvokeServer("Alchemist", "1")
-        Remotes.CommF_:InvokeServer("Alchemist", "2")
+        if (os.clock() - (ScriptStorage._evoRaceAlchemistAt or 0)) >= 4.0 then
+            ScriptStorage._evoRaceAlchemistAt = os.clock()
+            Remotes.CommF_:InvokeServer("Alchemist", "1")
+            Remotes.CommF_:InvokeServer("Alchemist", "2")
+        end
         for flowerIdx = 1, 2, 1 do
             local ownedFlower = ScriptStorage.Tools["Flower " .. flowerIdx]
             local flowerSpot = Services.Workspace:FindFirstChild("Flower" .. flowerIdx)
             if not ownedFlower then
                 if flowerSpot and flowerSpot.Transparency == 0 then
                     SetTask("MainTask", "Race V2 | Flower " .. flowerIdx .. " | Collecting Flower")
-                    while not ScriptStorage.Tools["Flower " .. flowerIdx] do
-                        task.wait()
+                    while
+                        not ScriptStorage.Tools["Flower " .. flowerIdx]
+                        and flowerSpot.Parent
+                        and flowerSpot.Transparency == 0
+                        and getgenv().AutoKaitun
+                        and not _G.Stop
+                        and CheckIsPlayerAlive(LocalPlayer)
+                    do
+                        task.wait(0.2)
                         TweenController.Create(flowerSpot.CFrame + Vector3.new(0, math.random(-1.0, 2), 0))
                     end
+                    TweenController.Reset()
                 end
             end
         end
@@ -9184,13 +10296,22 @@ function sigmahub()
             SetTask("MainTask", "Race V2 | Flower 3 | Defeating Swan Pirates")
             CombatController.Attack("Swan Pirate")
         else
-            SetTask("MainTask", "Race V2 | Completed | Idling")
-            local hrp = LocalPlayer and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-            if hrp and hrp.CFrame.Y < 50000 then
-                TweenController.Create(hrp.CFrame + Vector3.new(0, 50, 0))
+            SetTask("MainTask", "Race V2 | Completing Alchemist Quest")
+            local alchemistCf = (typeof(GetMeleeNpcCFrame) == "function" and GetMeleeNpcCFrame("Alchemist"))
+                or CFrame.new(-2780, 73, -3570)
+            if CaculateDistance(alchemistCf) > 15 then
+                TweenController.Create(alchemistCf + Vector3.new(0, 3, 2))
+            else
+                TweenController.Reset()
             end
-            Remotes.CommF_:InvokeServer("Alchemist", "3")
-            RefreshRace()
+            local nowClk = os.clock()
+            if not ScriptStorage._evoRaceTurnInAt or (nowClk - ScriptStorage._evoRaceTurnInAt) >= 2.5 then
+                ScriptStorage._evoRaceTurnInAt = nowClk
+                pcall(function()
+                    Remotes.CommF_:InvokeServer("Alchemist", "3")
+                end)
+                pcall(RefreshRace)
+            end
         end
     end)
     local HasSwordOwnedSynced
@@ -9267,6 +10388,17 @@ function sigmahub()
                 holdSoulReaperForCdk = true
             end
         end
+        local bossPriorityRank = {
+            ["Don Swan"] = 1,
+            ["rip_indra True Form"] = 1,
+            ["Dough King"] = 1,
+            ["Cake Prince"] = 2,
+            ["Soul Reaper"] = 2,
+            ["Tide Keeper"] = 3,
+            ["Awakened Ice Admiral"] = 3,
+        }
+        local bestRank = math.huge
+        local bestDist = math.huge
         for _, bossName in BossesOrder do
             local bossSea = BossesSeaIndex and BossesSeaIndex[bossName]
             local sameSea = (not bossSea) or (bossSea == SeaIndex)
@@ -9288,19 +10420,23 @@ function sigmahub()
                     and bossInstance.Humanoid.Health > 0
                     and (bossInstance:GetAttribute("FailureCount") or 0) < 3
                 then
-                    foundBoss = bossInstance
+                    local bossDist = CaculateDistance(bossInstance.HumanoidRootPart.CFrame)
+                    local closeEnough = bossDist < (SeaIndex == 2 and 3000 or 5000)
+                        or BossesOrderWL[bossInstance.Name]
+                        or (bossInstance.Name == "Don Swan" and allowDonSwanForSea3)
+                        or (typeof(IsGodhumanAndMaxLevelReady) == "function" and IsGodhumanAndMaxLevelReady())
+                    if closeEnough then
+                        local rank = bossPriorityRank[bossName] or 10
+                        if rank < bestRank or (rank == bestRank and bossDist < bestDist) then
+                            bestRank = rank
+                            bestDist = bossDist
+                            foundBoss = bossInstance
+                        end
+                    end
                 end
             end
         end
-        local closeEnough = foundBoss
-            and foundBoss:FindFirstChild("HumanoidRootPart")
-            and (
-                CaculateDistance(foundBoss.HumanoidRootPart.CFrame) < (SeaIndex == 2 and 3000 or 5000)
-                or BossesOrderWL[foundBoss.Name]
-                or (foundBoss.Name == "Don Swan" and allowDonSwanForSea3)
-                or (typeof(IsGodhumanAndMaxLevelReady) == "function" and IsGodhumanAndMaxLevelReady())
-            )
-        if closeEnough then
+        if foundBoss then
             return foundBoss
         end
     end)
@@ -9405,10 +10541,8 @@ function sigmahub()
                     end
                 end
             elseif targetInst and targetInst.Parent and targetInst:FindFirstChild("Humanoid") and targetInst.Humanoid.Health > 0 then
-                local hrpBoss = targetInst:FindFirstChild("HumanoidRootPart")
-                local isClose = hrpBoss and CaculateDistance(hrpBoss.Position) <= 250
                 local failedDmg = (targetInst:GetAttribute("FailureCount") or 0) >= 3 or (targetInst:GetAttribute("NoDamageAttempts") or 0) >= 3
-                if isClose or failedDmg then
+                if failedDmg then
                     ScriptStorage._bossSkipUntil = ScriptStorage._bossSkipUntil or {}
                     ScriptStorage._bossSkipUntil[bossName] = os.time() + 60
                 end
@@ -10477,7 +11611,7 @@ function sigmahub()
                 end
             end
             if nearestEnemy then
-                CombatController.Attack(nearestEnemy.Name, nil, nil, nil, { TargetInstance = nearestEnemy })
+                CombatController.Attack(nearestEnemy.Name, nil, nil, nil, { TargetInstance = nearestEnemy, IsRaid = true })
                 local checkIsland = FunctionsHandler.RaidController.Methods.GetCurrentRaidIsland:Call()
                 if not checkIsland and not (typeof(IsRaidTimerActive) == "function" and IsRaidTimerActive()) then
                     FunctionsHandler.RaidController:Set("IsInRaidProcess", false)
@@ -10684,24 +11818,35 @@ function sigmahub()
                 return
             end
         else
-            -- Đang đứng tại bụi dâu: Nhận quả qua Remote và nhặt Berries
-            pcall(function()
-                local netModules = game.ReplicatedStorage:FindFirstChild("Modules")
-                    and game.ReplicatedStorage.Modules:FindFirstChild("Net")
-                local claimBerryRemote = netModules and netModules:FindFirstChild("RF/ClaimBerry")
-                if claimBerryRemote then
-                    for _, streamedBush in ipairs(CollectionService:GetTagged("BerryBushStreamed")) do
-                        for attrName in pairs(streamedBush:GetAttributes()) do
-                            if attrName:sub(1, 12) == "_BerryCFrame" and streamedBush:GetAttribute(attrName) then
-                                local parentName = streamedBush.Parent and streamedBush.Parent.Name
-                                if parentName then
-                                    claimBerryRemote:InvokeServer(parentName, attrName)
+            -- Đang đứng tại bụi dâu: Nhận quả qua Remote (có throttle + giới hạn khoảng cách 60 studs) và nhặt Berries
+            local nowClk = os.clock()
+            if not ScriptStorage._lastBerryClaimAt or (nowClk - ScriptStorage._lastBerryClaimAt) >= 1.5 then
+                ScriptStorage._lastBerryClaimAt = nowClk
+                pcall(function()
+                    local myHrp = LocalPlayer and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                    local netModules = game.ReplicatedStorage:FindFirstChild("Modules")
+                        and game.ReplicatedStorage.Modules:FindFirstChild("Net")
+                    local claimBerryRemote = netModules and netModules:FindFirstChild("RF/ClaimBerry")
+                    if claimBerryRemote and myHrp then
+                        for _, streamedBush in ipairs(CollectionService:GetTagged("BerryBushStreamed")) do
+                            local okPos, bushPivot = pcall(function()
+                                return streamedBush:GetPivot()
+                            end)
+                            if okPos and bushPivot and (bushPivot.Position - myHrp.Position).Magnitude <= 60 then
+                                for attrName in pairs(streamedBush:GetAttributes()) do
+                                    if attrName:sub(1, 12) == "_BerryCFrame" and streamedBush:GetAttribute(attrName) then
+                                        local parentName = streamedBush.Parent and streamedBush.Parent.Name
+                                        if parentName then
+                                            claimBerryRemote:InvokeServer(parentName, attrName)
+                                            task.wait(0.05)
+                                        end
+                                    end
                                 end
                             end
                         end
                     end
-                end
-            end)
+                end)
+            end
 
             local berriesFolder = activeBerryBush:FindFirstChild("Berries")
             if berriesFolder then
@@ -10832,19 +11977,20 @@ function sigmahub()
             local currentSettings = getgenv().SettingFarm or farmSettings
             local getItems = currentSettings["Get Items"] or {}
             local allowBossDrops = (getItems["Auto Farm Boss Drops"] ~= false)
+            local poleToggle = getItems["Farm Pole"]
 
-            if allowBossDrops then
-                for dropName, dropConfig in pairs(DropItemData) do
-                    if not CheckItemOwned(dropName) and SeaIndex == dropConfig.Sea then
-                        if ScriptStorage.PlayerData.Level >= dropConfig.Level then
-                            BossesOrderLevel[dropConfig.Boss] = dropConfig.Level
-                            if not table.find(BossesOrder, dropConfig.Boss) then
-                                table.insert(BossesOrder, dropConfig.Boss)
-                            end
-                            if dropConfig.AltBoss and not table.find(BossesOrder, dropConfig.AltBoss) then
-                                BossesOrderLevel[dropConfig.AltBoss] = dropConfig.Level
-                                table.insert(BossesOrder, dropConfig.AltBoss)
-                            end
+            for dropName, dropConfig in pairs(DropItemData) do
+                local isPoleDrop = (dropName == "Pole (1st Form)")
+                local allowThisDrop = (isPoleDrop and poleToggle ~= nil) and (poleToggle == true) or (allowBossDrops and not (isPoleDrop and poleToggle == false))
+                if allowThisDrop and not CheckItemOwned(dropName) and SeaIndex == dropConfig.Sea then
+                    if ScriptStorage.PlayerData.Level >= dropConfig.Level then
+                        BossesOrderLevel[dropConfig.Boss] = dropConfig.Level
+                        if not table.find(BossesOrder, dropConfig.Boss) then
+                            table.insert(BossesOrder, dropConfig.Boss)
+                        end
+                        if dropConfig.AltBoss and not table.find(BossesOrder, dropConfig.AltBoss) then
+                            BossesOrderLevel[dropConfig.AltBoss] = dropConfig.Level
+                            table.insert(BossesOrder, dropConfig.AltBoss)
                         end
                     end
                 end
@@ -10900,13 +12046,19 @@ function sigmahub()
                     if swanAliveOk or swanNotifiedRecently then
                         ScriptStorage._swanNotInServer = false
                     elseif not farmingLock and not darkFragNow then
-                        ScriptStorage._swanNotInServer = true
-                        if ScriptStorage._bossSkipUntil then
-                            ScriptStorage._bossSkipUntil["Don Swan"] = nil
-                        end
-                        if typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop() then
-                            FunctionsHandler.UtillyItemsActivitation:Set("CurrentProgressLevel", "HopDonSwan")
-                            return "HopDonSwan"
+                        local hopSet = (getgenv().SettingFarm and getgenv().SettingFarm["Setting Hop"]) or {}
+                        local allowSwanHop = (hopSet["Hop Find Boss"] ~= false) and (hopSet["Swan Fruit Hop"] ~= false)
+                        if allowSwanHop then
+                            ScriptStorage._swanNotInServer = true
+                            if ScriptStorage._bossSkipUntil then
+                                ScriptStorage._bossSkipUntil["Don Swan"] = nil
+                            end
+                            if typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop() then
+                                FunctionsHandler.UtillyItemsActivitation:Set("CurrentProgressLevel", "HopDonSwan")
+                                return "HopDonSwan"
+                            end
+                        else
+                            ScriptStorage._swanNotInServer = false
                         end
                     end
                 end
@@ -11060,8 +12212,17 @@ function sigmahub()
     end)
     FunctionsHandler.UtillyItemsActivitation:RegisterMethod("Start", function()
         local currentUtilityItem = FunctionsHandler.UtillyItemsActivitation:Get("CurrentProgressLevel")
+        if currentUtilityItem == "Hidden Key" or currentUtilityItem == "Library Key" or currentUtilityItem == "Red Key" then
+            ScriptStorage._utilActionCooldown = ScriptStorage._utilActionCooldown or {}
+            local nowClk = os.clock()
+            if (nowClk - (ScriptStorage._utilActionCooldown[currentUtilityItem] or 0)) < 1.8 then
+                return
+            end
+            ScriptStorage._utilActionCooldown[currentUtilityItem] = nowClk
+        end
         if currentUtilityItem == "Hidden Key" then
             Remotes.CommF_:InvokeServer("OpenRengoku")
+            pcall(RefreshInventory)
         elseif currentUtilityItem == "Water Key" then
             if SeaIndex ~= 2 then
                 return
@@ -11561,14 +12722,21 @@ function sigmahub()
         if ScriptStorage.PlayerData.Level < 1500 or SeaIndex ~= 2 then
             return
         end
-        if typeof(IsFarmingMaterialOrItemInSea) == "function" and IsFarmingMaterialOrItemInSea(2) then
-            return
-        end
         ZQuestProgress = GetCachedZQuestProgress(false)
         DebugLog("ZQuestProgress", ZQuestProgress)
-        if ZQuestProgress == 1 then
+        if ZQuestProgress == 1 or ScriptStorage._thirdSeaUnlockedFromIndra then
+            if ScriptStorage._thirdSeaUnlockedFromIndra then
+                FunctionsHandler.ThirdSeaPuzzle:Set("State", "TravelToSea3")
+                return "TravelToSea3"
+            end
+            if typeof(IsFarmingMaterialOrItemInSea) == "function" and IsFarmingMaterialOrItemInSea(2) then
+                return
+            end
             FunctionsHandler.ThirdSeaPuzzle:Set("State", "TravelToSea3")
             return "TravelToSea3"
+        end
+        if typeof(IsFarmingMaterialOrItemInSea) == "function" and IsFarmingMaterialOrItemInSea(2) then
+            return
         end
         local ready = (ZQuestProgress == 0)
         FunctionsHandler.ThirdSeaPuzzle:Set("State", ready)
@@ -11579,22 +12747,64 @@ function sigmahub()
         if not started then
             return
         end
-        if started == "TravelToSea3" then
-            if typeof(IsFarmingMaterialOrItemInSea) == "function" and IsFarmingMaterialOrItemInSea(2) then
-                FunctionsHandler.ThirdSeaPuzzle:Set("State", nil)
-                return
+
+        local function IsCutsceneStillPlaying()
+            local cam = workspace and workspace.CurrentCamera
+            if cam and cam.CameraType == Enum.CameraType.Scriptable then
+                return true
             end
-            if (os.time() - (LastTravel or 0) > 15) then
+            return false
+        end
+
+        local function WaitForCutsceneEnd(maxWaitSec)
+            local deadline = os.clock() + (maxWaitSec or 18)
+            while getgenv().AutoKaitun and not _G.Stop and os.clock() < deadline do
+                if not IsCutsceneStillPlaying() then
+                    break
+                end
+                SetTask("MainTask", "Third Sea Quest | Đang xem hoạt cảnh mở Sea 3...")
+                task.wait(0.4)
+            end
+        end
+
+        local function TravelToThirdSeaNow()
+            ZQuestProgress = 1
+            ScriptStorage._cachedZQuestProgress = 1
+            ScriptStorage._lastZQuestCheckAt = os.time()
+            ScriptStorage._thirdSeaUnlockedFromIndra = true
+            FunctionsHandler.ThirdSeaPuzzle:Set("State", "TravelToSea3")
+            TweenController.Reset()
+            WaitForCutsceneEnd(15)
+            task.wait(0.5)
+            for attempt = 1, 3 do
+                if not getgenv().AutoKaitun or _G.Stop or SeaIndex ~= 2 then
+                    break
+                end
                 LastTravel = os.time()
-                SetTask("MainTask", "Sea Travel | Unlocked Third Sea! Returning to Sea 3")
+                SetTask("MainTask", "Sea Travel | Đã đánh xong rip_indra -> Đang chuyển qua Sea 3...")
+                SetTask("SubTask", "Third Sea Unlocked | Teleporting to Sea 3 (Lần " .. tostring(attempt) .. "/3)")
                 pcall(function()
                     Remotes.CommF_:InvokeServer("TravelZou")
                 end)
+                task.wait(4)
             end
+        end
+
+        if started == "TravelToSea3" then
+            if not ScriptStorage._thirdSeaUnlockedFromIndra and typeof(IsFarmingMaterialOrItemInSea) == "function" and IsFarmingMaterialOrItemInSea(2) then
+                FunctionsHandler.ThirdSeaPuzzle:Set("State", nil)
+                return
+            end
+            TravelToThirdSeaNow()
             FunctionsHandler.ThirdSeaPuzzle:Set("State", nil)
-            task.wait(2)
             return
         end
+
+        if ScriptStorage._thirdSeaUnlockedFromIndra or GetCachedZQuestProgress(true) == 1 then
+            TravelToThirdSeaNow()
+            return
+        end
+
         SetTask("MainTask", "Third Sea Quest | King Red Head | Starting rip_indra")
         local beginAt = os.clock()
         repeat
@@ -11606,7 +12816,7 @@ function sigmahub()
             DebugLog("StartResponse", startResponse)
             local zCheck = GetCachedZQuestProgress(true)
             if zCheck == 1 then
-                FunctionsHandler.ThirdSeaPuzzle:Set("State", false)
+                TravelToThirdSeaNow()
                 return
             end
         until not getgenv().AutoKaitun
@@ -11617,27 +12827,68 @@ function sigmahub()
 
         alert("Third Sea Puzzle", "Attacking rip_indra...")
         SetTask("MainTask", "Third Sea Quest | rip_indra | Defeating Boss")
-        local fightAt = os.clock()
+        local fightDeadline = os.clock() + 180
+        local lastZPoll = 0
+        local sawRipIndraAlive = false
+        local sawArena = CaculateDistance(Vector3.new(0, 0, 0)) > 20000
+        local cutsceneWaitUntil = nil
+
         while getgenv().AutoKaitun and not _G.Stop do
             if not CheckIsPlayerAlive(LocalPlayer) then
                 break
             end
-            local zNow = GetCachedZQuestProgress(true)
+            local wsEnemies = Services.Workspace:FindFirstChild("Enemies")
+            local liveIndra = wsEnemies and wsEnemies:FindFirstChild("rip_indra")
+            local indraHum = liveIndra and liveIndra:FindFirstChildOfClass("Humanoid")
+            local isIndraAlive = indraHum ~= nil and indraHum.Health > 0
+
+            if CaculateDistance(Vector3.new(0, 0, 0)) > 20000 then
+                sawArena = true
+            end
+            if isIndraAlive then
+                sawRipIndraAlive = true
+                cutsceneWaitUntil = nil
+            end
+
+            local nowClk = os.clock()
+            local shouldPollNow = (nowClk - lastZPoll) >= (cutsceneWaitUntil and 0.6 or 1.5)
+            local zNow = ZQuestProgress
+            if shouldPollNow then
+                lastZPoll = nowClk
+                zNow = GetCachedZQuestProgress(true)
+            end
             if zNow == 1 then
-                FunctionsHandler.ThirdSeaPuzzle:Set("State", false)
-                if not (typeof(IsFarmingMaterialOrItemInSea) == "function" and IsFarmingMaterialOrItemInSea(2)) then
-                    SetTask("MainTask", "Sea Travel | Unlocked Third Sea! Traveling...")
-                    pcall(function()
-                        Remotes.CommF_:InvokeServer("TravelZou")
-                    end)
+                TravelToThirdSeaNow()
+                return
+            end
+
+            if isIndraAlive then
+                SetTask("MainTask", "Third Sea Quest | rip_indra | Defeating Boss")
+                CombatController.Attack("rip_indra", nil, nil, nil, { TargetInstance = liveIndra })
+                if os.clock() > fightDeadline then
+                    break
                 end
-                break
+            elseif sawRipIndraAlive or sawArena or IsCutsceneStillPlaying() then
+                TweenController.Reset()
+                cutsceneWaitUntil = cutsceneWaitUntil or (os.clock() + 30)
+                SetTask("MainTask", "Third Sea Quest | Đã hạ rip_indra | Chờ xem xong hoạt cảnh để qua Sea 3...")
+                if os.clock() >= cutsceneWaitUntil then
+                    break
+                end
+                task.wait(0.35)
+            else
+                CombatController.Attack("rip_indra")
+                if os.clock() > fightDeadline then
+                    break
+                end
             end
-            CombatController.Attack("rip_indra")
-            if (os.clock() - fightAt) > 90 then
-                break
-            end
-            task.wait(0.25)
+            task.wait(0.2)
+        end
+
+        local finalZ = GetCachedZQuestProgress(true)
+        if finalZ == 1 then
+            TravelToThirdSeaNow()
+            return
         end
         ScriptStorage._lastZQuestCheckAt = 0
         FunctionsHandler.ThirdSeaPuzzle:Set("State", nil)
@@ -11679,6 +12930,11 @@ function sigmahub()
     FunctionsHandler.Yama:RegisterMethod("Refresh", function()
         if typeof(IsInActiveRaid) == "function" and IsInActiveRaid() then
             return
+        end
+        if Config and Config.Items then
+            if Config.Items.Yama == false or (Config.Items.CursedDualKatana == false and Config.Items.Yama ~= true) then
+                return
+            end
         end
         if SeaIndex ~= 3 then
             return
@@ -11755,6 +13011,8 @@ function sigmahub()
                 end
                 local remSec = (typeof(getgenv().__KaitunHopWaitRemaining) == "function" and getgenv().__KaitunHopWaitRemaining()) or 0
                 ScriptStorage.CdkPipelineNote = "CDK thiếu Yama (Elite " .. tostring(eliteCount) .. "/30 - Hop sau " .. tostring(remSec) .. "s)"
+            else
+                ScriptStorage.CdkPipelineNote = "Đợi Godhuman + Max Level | CDK thiếu Yama (Elite " .. tostring(eliteCount) .. "/30)"
             end
         end
     end)
@@ -12276,9 +13534,8 @@ function sigmahub()
         end
 
         local currentSettings = getgenv().SettingFarm or farmSettings
-        local canHopBoss = currentSettings
-            and currentSettings["Setting Hop"]
-            and currentSettings["Setting Hop"]["Hop Find Boss"]
+        local hopSettings = currentSettings and currentSettings["Setting Hop"] or {}
+        local canHopBoss = (hopSettings["Hop Find Boss"] ~= false) and (hopSettings["Soul Guitar Hop"] ~= false)
 
         -- Nếu chưa có Dark Fragment: Tự động về Sea 2 săn Darkbeard (nếu bật Hop Find Boss), hoặc đánh ngay nếu đang có sẵn tại Sea 2
         if darkFragCount < 1 then
@@ -12519,9 +13776,8 @@ function sigmahub()
                 end
 
                 local currentSettings = getgenv().SettingFarm or farmSettings
-                local canHopBoss = currentSettings
-                    and currentSettings["Setting Hop"]
-                    and currentSettings["Setting Hop"]["Hop Find Boss"]
+                local hopSettings = currentSettings and currentSettings["Setting Hop"] or {}
+                local canHopBoss = (hopSettings["Hop Find Boss"] ~= false) and (hopSettings["Soul Guitar Hop"] ~= false)
                 if not canHopBoss then
                     return
                 end
@@ -12580,6 +13836,11 @@ function sigmahub()
             end
             TweenController.Reset()
             if CaculateDistance(gravestoneCf) <= 20 then
+                local nowClk = os.clock()
+                if (nowClk - (ScriptStorage._sgStepActionAt or 0)) < 2.2 then
+                    return
+                end
+                ScriptStorage._sgStepActionAt = nowClk
                 SetTask("MainTask", "Soul Guitar | Full Moon | Praying at Gravestone")
                 pcall(function()
                     Remotes.CommF_:InvokeServer("gravestoneEvent", 2)
@@ -12587,6 +13848,8 @@ function sigmahub()
                     Remotes.CommF_:InvokeServer("gravestoneEvent", 2, true)
                     task.wait(0.35)
                     SoulGuitarProcess = Remotes.CommF_:InvokeServer("GuitarPuzzleProgress", "Check")
+                    ScriptStorage._sgProgCache = SoulGuitarProcess
+                    ScriptStorage._sgProgAt = os.time()
                 end)
             end
         elseif step == 1 then
@@ -12653,7 +13916,7 @@ function sigmahub()
                         if os.time() - stepStartTime > 45 then
                             break
                         end
-                        TweenController.Create(zHrp.CFrame + Vector3.new(0, 50, 0))
+                        TweenController.Create(zHrp.CFrame + Vector3.new(0, 26, 0))
                         AttackModule:Attack()
                     end
                 end
@@ -12665,6 +13928,10 @@ function sigmahub()
                 end
             end
         elseif step == 3 then
+            if (os.clock() - (ScriptStorage._sgStepActionAt or 0)) < 2.2 then
+                return
+            end
+            ScriptStorage._sgStepActionAt = os.clock()
             local wsMap = workspace:FindFirstChild("Map")
             local hauntedCastle = wsMap and wsMap:FindFirstChild("Haunted Castle")
             local flyDeadline = os.clock() + 30
@@ -12692,11 +13959,19 @@ function sigmahub()
                     task.wait(0.15)
                 end
             end
+            ScriptStorage._sgProgAt = 0
+            ScriptStorage._sgProgCache = nil
         elseif step == 4 then
+            if (os.clock() - (ScriptStorage._sgStepActionAt or 0)) < 2.2 then
+                return
+            end
+            ScriptStorage._sgStepActionAt = os.clock()
             SetTask("MainTask", "Soul Guitar | Task 3/5 | Talking to Ghost")
             pcall(function()
                 Remotes.CommF_:InvokeServer("GuitarPuzzleProgress", "Ghost")
             end)
+            ScriptStorage._sgProgAt = 0
+            ScriptStorage._sgProgCache = nil
         elseif step == 5 then
             SetTask("MainTask", "Soul Guitar | Task 4/5 | Solving Trophies Tablets")
             local tabletsAreaCFrame = CFrame.new(-9530.0126953125, 6.104853630065918, 6054.83349609375)
@@ -12739,6 +14014,10 @@ function sigmahub()
                 end
             end
         elseif step == 6 then
+            if (os.clock() - (ScriptStorage._sgStepActionAt or 0)) < 2.2 then
+                return
+            end
+            ScriptStorage._sgStepActionAt = os.clock()
             SetTask("MainTask", "Soul Guitar | Task 5/5 | Solving Color Pipes")
             for pipeName, expectedColor in pairs(Pipes) do
                 pcall(function()
@@ -12760,11 +14039,19 @@ function sigmahub()
             pcall(function()
                 Remotes.CommF_:InvokeServer("soulGuitarBuy")
             end)
+            ScriptStorage._sgProgAt = 0
+            ScriptStorage._sgProgCache = nil
         elseif step == 8 then
+            if (os.clock() - (ScriptStorage._sgStepActionAt or 0)) < 2.5 then
+                return
+            end
+            ScriptStorage._sgStepActionAt = os.clock()
             SetTask("MainTask", "Soul Guitar | Purchasing Skull Guitar")
             pcall(function()
                 Remotes.CommF_:InvokeServer("soulGuitarBuy")
             end)
+            ScriptStorage._sgProgAt = 0
+            ScriptStorage._sgProgCache = nil
         end
     end)
     FindCdkBossInstance = function(bossName)
@@ -12884,12 +14171,17 @@ function sigmahub()
         if typeof(IsInActiveRaid) == "function" and IsInActiveRaid() then
             return
         end
+        if Config and Config.Items then
+            if Config.Items.Tushita == false or (Config.Items.CursedDualKatana == false and Config.Items.Tushita ~= true) then
+                return
+            end
+        end
         if HasCdkSwordOwned("Tushita") then
             return
         end
         local lvl = (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Level) or 0
         local readyForItemGrind = typeof(IsGodhumanAndMaxLevelReady) == "function" and IsGodhumanAndMaxLevelReady()
-        local waitPrefix = "Đợi xong Godhuman"
+        local waitPrefix = "Đợi Godhuman + Max Level"
 
         if lvl < 2000 then
             if Config and Config.Items and Config.Items.CursedDualKatana ~= false and SeaIndex == 3 then
@@ -13202,7 +14494,7 @@ function sigmahub()
                 if readyForCdkMastery then
                     return { "mastery", "Cursed Dual Katana", cdkMastery, 600 }
                 end
-                ScriptStorage.CdkPipelineNote = "Ưu tiên xong Godhuman mới cày Mastery CDK (" .. tostring(cdkMastery) .. "/600)"
+                ScriptStorage.CdkPipelineNote = "Ưu tiên Godhuman + Max Level mới cày Mastery CDK (" .. tostring(cdkMastery) .. "/600)"
             else
                 ScriptStorage.CdkPipelineNote = nil
             end
@@ -13214,7 +14506,7 @@ function sigmahub()
             return
         end
         local readyForItemGrind = typeof(IsGodhumanAndMaxLevelReady) == "function" and IsGodhumanAndMaxLevelReady()
-        local waitPrefix = "Ưu tiên xong Godhuman"
+        local waitPrefix = "Ưu tiên Godhuman + Max Level"
 
         local hasTushitaNow = HasCdkSwordOwned("Tushita")
         local hasYamaNow = HasCdkSwordOwned("Yama")
@@ -13308,11 +14600,16 @@ function sigmahub()
             end
             if goodStep == 2 and IsPirateRaidActiveForCdk() then
                 ScriptStorage.CdkCache = { "Good", 2 }
-                pcall(function()
-                    Remotes.CommF_:InvokeServer("LoadItem", "Tushita")
-                    FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call("Tushita")
-                    Remotes.CommF_:InvokeServer("CDKQuest", "StartTrial", "Good")
-                end)
+                local _, goodStarted = DecodeCdkTrialState(progress.Good)
+                local nowClk = os.clock()
+                if not goodStarted and (nowClk - (ScriptStorage._cdkGood2RefreshTryAt or 0)) >= 8.0 then
+                    ScriptStorage._cdkGood2RefreshTryAt = nowClk
+                    pcall(function()
+                        Remotes.CommF_:InvokeServer("LoadItem", "Tushita")
+                        FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call("Tushita")
+                        Remotes.CommF_:InvokeServer("CDKQuest", "StartTrial", "Good")
+                    end)
+                end
                 return { "Good", 2 }
             end
             if goodStep == 3 and (FindCdkBossInstance("Cake Queen") or (os.time() - (TorchEnabledTime or 0) < 30)) then
@@ -13589,10 +14886,16 @@ function sigmahub()
     FunctionsHandler.CursedDualKatana:RegisterMethod("GetHazeMon", function()
         local hazeMobs = {}
         local qHaze = LocalPlayer:FindFirstChild("QuestHaze")
+        local activeMob = ScriptStorage._cdkActiveHazeMob
+        local activeNode = nil
+        local liveMobNode = nil
         if qHaze then
             for _, mob in ipairs(qHaze:GetChildren()) do
                 if (tonumber(mob.Value) or 0) > 0 then
                     table.insert(hazeMobs, mob)
+                    if activeMob and tostring(mob.Name) == activeMob then
+                        activeNode = mob
+                    end
                 end
             end
             table.sort(hazeMobs, function(mob, other)
@@ -13602,10 +14905,30 @@ function sigmahub()
                 local distB = posB and CaculateDistance(posB) or math.huge
                 return distA < distB
             end)
+            if CombatController and CombatController.Search then
+                for _, mob in ipairs(hazeMobs) do
+                    if CombatController.Search(tostring(mob.Name)) then
+                        liveMobNode = mob
+                        break
+                    end
+                end
+            end
         end
-        if hazeMobs[1] then
-            return tostring(hazeMobs[1].Name), hazeMobs[1]:GetAttribute("Position")
+        local chosen = liveMobNode or activeNode or hazeMobs[1]
+        if chosen and not liveMobNode and hazeMobs[1] and chosen ~= hazeMobs[1] then
+            local pBest = hazeMobs[1]:GetAttribute("Position")
+            local pActive = chosen:GetAttribute("Position")
+            local dBest = pBest and CaculateDistance(pBest) or math.huge
+            local dActive = pActive and CaculateDistance(pActive) or math.huge
+            if dBest < 500 and (dBest + 700) < dActive then
+                chosen = hazeMobs[1]
+            end
         end
+        if chosen then
+            ScriptStorage._cdkActiveHazeMob = tostring(chosen.Name)
+            return tostring(chosen.Name), chosen:GetAttribute("Position")
+        end
+        ScriptStorage._cdkActiveHazeMob = nil
         return "", nil
     end)
     FunctionsHandler.CursedDualKatana:RegisterMethod("DoDimension", function(dimensionName)
@@ -14541,30 +15864,115 @@ function sigmahub()
                 local hazeMobName, hazePos = FunctionsHandler.CursedDualKatana.Methods.GetHazeMon:Call()
                 if hazeMobName and hazeMobName ~= "" then
                     SetTask("SubTask", "CDK Evil 2 | Đánh quái sương mù: " .. hazeMobName)
-                    if hazePos then
-                        local hazeVec = typeof(hazePos) == "CFrame" and hazePos.Position or hazePos
-                        if not ScriptStorage.MobRegions[hazeMobName] or #ScriptStorage.MobRegions[hazeMobName] == 0 then
-                            ScriptStorage.MobRegions[hazeMobName] = { hazeVec }
+                    local hazeVec = hazePos and (typeof(hazePos) == "CFrame" and hazePos.Position or hazePos) or nil
+                    local function collectHazePatrolPoints(mobKey, fallbackVec)
+                        local rawPoints = {}
+                        local function addPt(pt)
+                            local v = typeof(pt) == "CFrame" and pt.Position or pt
+                            if typeof(v) ~= "Vector3" then
+                                return
+                            end
+                            for _, existing in ipairs(rawPoints) do
+                                if (existing - v).Magnitude < 45 then
+                                    return
+                                end
+                            end
+                            table.insert(rawPoints, v)
                         end
-                        if CaculateDistance(hazeVec) > 4000 and typeof(RequestEntrance) == "function" then
-                            pcall(RequestEntrance, hazeVec)
+                        if fallbackVec then
+                            addPt(fallbackVec)
                         end
-                        if not CombatController.Search(hazeMobName) then
-                            local hazeTargetCf = CFrame.new(hazeVec) + Vector3.new(0, 25, 0)
-                            local maxHazeFly = math.max(30, math.min(180, math.ceil(CaculateDistance(hazeVec) / 60) + 20))
+                        local regions = ScriptStorage.MobRegions and ScriptStorage.MobRegions[mobKey]
+                        if not regions and ScriptStorage.MobRegions then
+                            for k, v in pairs(ScriptStorage.MobRegions) do
+                                if MatchesTargetMobName and MatchesTargetMobName(k, { mobKey }) then
+                                    regions = v
+                                    break
+                                end
+                            end
+                        end
+                        if type(regions) == "table" then
+                            for _, r in ipairs(regions) do
+                                addPt(r)
+                            end
+                        end
+                        local worldOrigin = Services.Workspace and Services.Workspace:FindFirstChild("_WorldOrigin")
+                        local enemySpawns = worldOrigin and worldOrigin:FindFirstChild("EnemySpawns")
+                        if enemySpawns then
+                            for _, sp in ipairs(enemySpawns:GetChildren()) do
+                                if MatchesTargetMobName and MatchesTargetMobName(sp.Name, { mobKey }) then
+                                    local okP, spPos = pcall(function()
+                                        return sp:IsA("BasePart") and sp.Position or sp:GetPivot().Position
+                                    end)
+                                    if okP then
+                                        addPt(spPos)
+                                    end
+                                end
+                            end
+                        end
+                        return rawPoints
+                    end
+
+                    local liveHazeMob = CombatController.Search(hazeMobName)
+                    if not liveHazeMob then
+                        local patrolPoints = collectHazePatrolPoints(hazeMobName, hazeVec)
+                        local anchorVec = hazeVec or patrolPoints[1]
+                        if anchorVec and CaculateDistance(anchorVec) > 4000 and typeof(RequestEntrance) == "function" then
+                            local nowClk = os.clock()
+                            if (nowClk - (ScriptStorage._cdkHazePortalAt or 0)) >= 12 then
+                                ScriptStorage._cdkHazePortalAt = nowClk
+                                pcall(RequestEntrance, anchorVec)
+                            end
+                        end
+
+                        if #patrolPoints > 0 then
+                            local patrolState = ScriptStorage._cdkHazePatrol
+                            if not patrolState or patrolState.mob ~= hazeMobName then
+                                patrolState = { mob = hazeMobName, idx = 1, arrivedAt = nil }
+                                ScriptStorage._cdkHazePatrol = patrolState
+                            end
+                            if not patrolPoints[patrolState.idx] then
+                                patrolState.idx = 1
+                            end
+
+                            local maxHazeWait = math.max(30, math.min(180, math.ceil(CaculateDistance(patrolPoints[patrolState.idx]) / 60) + 25))
                             local waitHaze = os.time()
-                            repeat
+                            while not _G.Stop and CheckIsPlayerAlive(LocalPlayer) and (os.time() - waitHaze) <= maxHazeWait do
+                                liveHazeMob = CombatController.Search(hazeMobName)
+                                if liveHazeMob then
+                                    break
+                                end
+                                local qHazeNode = LocalPlayer and LocalPlayer:FindFirstChild("QuestHaze")
+                                local mobNode = qHazeNode and qHazeNode:FindFirstChild(hazeMobName)
+                                if not mobNode or (tonumber(mobNode.Value) or 0) <= 0 then
+                                    break
+                                end
+
+                                local destVec = patrolPoints[patrolState.idx]
+                                local destCf = CFrame.new(destVec) + Vector3.new(0, 28, 0)
+                                if CaculateDistance(destCf.Position) > 55 then
+                                    patrolState.arrivedAt = nil
+                                    TweenController.Create(destCf)
+                                else
+                                    patrolState.arrivedAt = patrolState.arrivedAt or os.clock()
+                                    TweenController.Create(destCf)
+                                    if #patrolPoints > 1 and (os.clock() - patrolState.arrivedAt) >= 1.6 then
+                                        patrolState.idx = (patrolState.idx % #patrolPoints) + 1
+                                        patrolState.arrivedAt = nil
+                                    elseif #patrolPoints == 1 and (os.clock() - patrolState.arrivedAt) >= 1.2 then
+                                        break
+                                    end
+                                end
                                 task.wait(0.1)
-                                TweenController.Create(hazeTargetCf)
-                            until CombatController.Search(hazeMobName)
-                                or CaculateDistance(hazeVec) < 180
-                                or (os.time() - waitHaze > maxHazeFly)
-                                or not CheckIsPlayerAlive(LocalPlayer)
-                                or _G.Stop
-                            TweenController.Reset()
+                            end
+                        else
+                            CombatController.Attack(hazeMobName)
                         end
                     end
-                    CombatController.Attack(hazeMobName)
+
+                    if liveHazeMob or CombatController.Search(hazeMobName) then
+                        CombatController.Attack(hazeMobName)
+                    end
                     if (os.clock() - (ScriptStorage._cdkEvil2CheckAt or 0)) >= 2.5 then
                         ScriptStorage._cdkEvil2CheckAt = os.clock()
                         CdkProgess = nil
@@ -15760,18 +17168,20 @@ function sigmahub()
             ScriptStorage._bossSkipUntil["rip_indra True Form"] = nil
         end
     end)
-    local originalNotificationNew
-    if typeof(hookfunction) == "function" then
+    if not getgenv().__NatAovNotifHooked and typeof(hookfunction) == "function" then
         pcall(function()
             local notifMod = require(game.ReplicatedStorage:WaitForChild("Notification", 5))
             if notifMod and notifMod.new then
-                originalNotificationNew = hookfunction(notifMod.new, function(title, text)
+                getgenv().__NatAovNotifHooked = true
+                local origFn
+                origFn = hookfunction(notifMod.new, function(title, text)
                     local notificationText = tostring(title or "") .. " " .. tostring(text or "")
                     if getgenv().NotificationCallBack then
                         pcall(getgenv().NotificationCallBack, notificationText)
                     end
-                    return originalNotificationNew(title, text)
+                    return origFn(title, text)
                 end)
+                getgenv().__NatAovOriginalNotifNew = origFn
             end
         end)
     end
@@ -15815,7 +17225,7 @@ function sigmahub()
     -- Lắng nghe ngay khi Admin vừa kết nối vào Server
     if ScriptStorage.Connections then
         ScriptStorage.Connections.AdminAdded = game:GetService("Players").PlayerAdded:Connect(function(newPlayer)
-            if not IsSessionActive() then
+            if not IsSessionActive() or newPlayer == LocalPlayer then
                 return
             end
             local currentSettings = getgenv().SettingFarm or farmSettings
@@ -15841,7 +17251,7 @@ function sigmahub()
                     and currentSettings["Setting Hop"]["Hop If Admin Join Server"]
                 if hopAdmin then
                     for _, player in ipairs(game:GetService("Players"):GetPlayers()) do
-                        if IsAdminName(player.Name) then
+                        if player ~= LocalPlayer and IsAdminName(player.Name) then
                             alert("Security Alert", "Admin detected: " .. player.Name .. " -> Hopping server!")
                             Hop("Admin Found: " .. player.Name)
                             break
@@ -15852,55 +17262,30 @@ function sigmahub()
         end
     end)
 
-    -- Giám sát Ping cao để Hop Server (Hop When High Ping)
-    -- Ưu tiên đọc PerformanceStats.Ping / LocalPlayer:GetNetworkPing() (Ping mạng thật),
-    -- tránh Data Ping bị cộng dồn độ trễ khi FPS thấp khiến đứng im dù mạng ổn định.
-    local function GetCurrentNetworkPing()
-        local pingVal = nil
-        pcall(function()
-            local stats = game:GetService("Stats")
-            local perf = stats and stats:FindFirstChild("PerformanceStats")
-            local pingItem = perf and perf:FindFirstChild("Ping")
-            if pingItem then
-                local val = tonumber(pingItem:GetValue())
-                if val and val > 0 then
-                    pingVal = val
-                end
-            end
-            if not pingVal and LocalPlayer and typeof(LocalPlayer.GetNetworkPing) == "function" then
-                local netPingSec = tonumber(LocalPlayer:GetNetworkPing())
-                if netPingSec and netPingSec > 0 then
-                    pingVal = netPingSec * 1000
-                end
-            end
-            if not pingVal then
-                local net = stats and stats:FindFirstChild("Network")
-                local serverStats = net and net:FindFirstChild("ServerStatsItem")
-                local dataPing = serverStats and serverStats:FindFirstChild("Data Ping")
-                if dataPing then
-                    local val = tonumber(dataPing:GetValue())
-                    if val and val > 0 then
-                        pingVal = val
-                    end
-                end
-            end
-        end)
-        return pingVal or 0
-    end
-
+    -- Giám sát Ping cao: luôn tạm dừng tween/đánh khi Ping quá cao để tránh Error 267,
+    -- và chỉ Hop Server khi bật tùy chọn Hop When High Ping
     task.spawn(function()
         local highPingCounter = 0
         local wasPausedByPing = false
-        local PING_PAUSE_THRESHOLD = 700
-        local PING_EXIT_THRESHOLD = 950
+        local PING_PAUSE_THRESHOLD = 650
+        local PING_HOP_THRESHOLD = 1100
         local MAX_DURATION_SECONDS = 16
         while task.wait(2) do
             if not IsCurrentSession() then
                 break
             end
+            local currentSettings = getgenv().SettingFarm or farmSettings
+            local hopHighPing = currentSettings
+                and currentSettings["Setting Hop"]
+                and currentSettings["Setting Hop"]["Hop When High Ping"]
             if not IsSessionActive() then
                 highPingCounter = 0
-                wasPausedByPing = false
+                if wasPausedByPing then
+                    wasPausedByPing = false
+                    if (getgenv().__KaitunSafetyPauseUntil or 0) > os.clock() then
+                        getgenv().__KaitunSafetyPauseUntil = 0
+                    end
+                end
             else
                 local currentPing = GetCurrentNetworkPing()
                 if currentPing > PING_PAUSE_THRESHOLD then
@@ -15912,12 +17297,13 @@ function sigmahub()
                         end
                     end)
                     SetTask("SubTask", "Cảnh báo mạng | Ping cao (" .. math.floor(currentPing) .. "ms) - Tạm dừng tránh Kick/Captcha")
-                    if currentPing > PING_EXIT_THRESHOLD then
+                    if hopHighPing and currentPing > PING_HOP_THRESHOLD then
                         highPingCounter = highPingCounter + 2
                         if highPingCounter >= MAX_DURATION_SECONDS then
                             highPingCounter = 0
-                            SafeExitGame("Ping quá cao / nguy cơ mất kết nối (" .. math.floor(currentPing) .. "ms) - Thoát sạch tránh Captcha")
-                            break
+                            if typeof(getgenv().__KaitunCanSafeHop) ~= "function" or getgenv().__KaitunCanSafeHop() then
+                                Hop("High Ping (" .. math.floor(currentPing) .. "ms)")
+                            end
                         end
                     else
                         highPingCounter = math.max(0, highPingCounter - 1)
@@ -16021,14 +17407,20 @@ function sigmahub()
         end
         local now = os.time()
         local stayed = now - (ScriptInitTimestamp or now)
-        if not isAdminEmergency and stayed < MIN_SERVER_STAY_SECONDS then
-            DebugLog("[Hop] Cần ở server tối thiểu", MIN_SERVER_STAY_SECONDS, "giây trước khi Hop để tránh Captcha (còn", MIN_SERVER_STAY_SECONDS - stayed, "s)")
-            return
-        end
         local lastHop = GetLastHopTimestamp()
-        if not isAdminEmergency and (now - lastHop) < HOP_MIN_COOLDOWN_SECONDS then
-            DebugLog("[Hop] Đang trong thời gian giãn cách xuyên-server tránh Captcha:", HOP_MIN_COOLDOWN_SECONDS - (now - lastHop), "giây")
-            return
+        if isAdminEmergency then
+            if stayed < 4 or (now - lastHop) < 8 then
+                return
+            end
+        else
+            if stayed < MIN_SERVER_STAY_SECONDS then
+                DebugLog("[Hop] Cần ở server tối thiểu", MIN_SERVER_STAY_SECONDS, "giây trước khi Hop để tránh Captcha (còn", MIN_SERVER_STAY_SECONDS - stayed, "s)")
+                return
+            end
+            if (now - lastHop) < HOP_MIN_COOLDOWN_SECONDS then
+                DebugLog("[Hop] Đang trong thời gian giãn cách xuyên-server tránh Captcha:", HOP_MIN_COOLDOWN_SECONDS - (now - lastHop), "giây")
+                return
+            end
         end
 
         getgenv().__KaitunHopInProgress = true
@@ -16301,6 +17693,9 @@ function sigmahub()
                                 task.wait(0.25)
                             end
                         end
+                        if tryIdx < maxTries and not getgenv().__KaitunExiting then
+                            task.wait(1.5)
+                        end
                     end
                 end
                 if tpFailConn then
@@ -16442,7 +17837,16 @@ function sigmahub()
         end
         pcall(function()
             Services.VirtualUser:CaptureController()
+            Services.VirtualUser:Button2Down(Vector2.new(0, 0), workspace.CurrentCamera and workspace.CurrentCamera.CFrame or CFrame.new())
+            task.wait(0.05)
+            Services.VirtualUser:Button2Up(Vector2.new(0, 0), workspace.CurrentCamera and workspace.CurrentCamera.CFrame or CFrame.new())
             Services.VirtualUser:ClickButton2(Vector2.new())
+        end)
+        pcall(function()
+            local vim = game:GetService("VirtualInputManager")
+            vim:SendKeyEvent(true, Enum.KeyCode.RightShift, false, game)
+            task.wait(0.03)
+            vim:SendKeyEvent(false, Enum.KeyCode.RightShift, false, game)
         end)
     end)
     pcall(function()
@@ -16475,14 +17879,10 @@ function sigmahub()
                     return
                 end
                 if typeof(getgenv().__KaitunSafeExit) == "function" then
-                    getgenv().__KaitunSafeExit("Phát hiện lỗi kết nối / Kick (" .. errMsg .. ") - Thoát sạch tránh Captcha")
+                    getgenv().__KaitunSafeExit("Phát hiện lỗi kết nối / Kick (" .. errMsg .. ") - Đã tạm dừng script")
                 else
                     getgenv().AutoKaitun = false
                     _G.Stop = true
-                    task.wait(1.5)
-                    pcall(function()
-                        game:Shutdown()
-                    end)
                 end
             end)
         end
@@ -16498,21 +17898,22 @@ function sigmahub()
         end
         NearbyHopHandlerDebounce = os.time()
         for _, otherPlayer in playersService:GetPlayers() do
-            local otherPos = otherPlayer
-                and otherPlayer.Character
-                and otherPlayer.Character:FindFirstChild("HumanoidRootPart")
-                and otherPlayer.Character.HumanoidRootPart.Position
-            if otherPos then
-                local queuedSince = QueueList[otherPlayer.Name]
-                if not queuedSince then
-                    QueueList[otherPlayer.Name] = os.time()
-                else
-                    if os.time() - queuedSince > 30 then
-                        if CaculateDistance(otherPos) < 100 then
-                            Hop("nearby plr")
-                            task.wait(5)
-                        else
-                            QueueList[otherPlayer.Name] = nil
+            if otherPlayer and otherPlayer ~= LocalPlayer then
+                local otherPos = otherPlayer.Character
+                    and otherPlayer.Character:FindFirstChild("HumanoidRootPart")
+                    and otherPlayer.Character.HumanoidRootPart.Position
+                if otherPos then
+                    local queuedSince = QueueList[otherPlayer.Name]
+                    if not queuedSince then
+                        QueueList[otherPlayer.Name] = os.time()
+                    else
+                        if os.time() - queuedSince > 30 then
+                            if CaculateDistance(otherPos) < 100 then
+                                Hop("nearby plr")
+                                task.wait(5)
+                            else
+                                QueueList[otherPlayer.Name] = nil
+                            end
                         end
                     end
                 end
@@ -16709,13 +18110,16 @@ function sigmahub()
             Hop("Idle timeout")
         end
         if not AnimationDelay or os.time() - AnimationDelay > 60 then
-            local char = LocalPlayer and LocalPlayer.Character
-            local hum = char and char:FindFirstChildOfClass("Humanoid")
-            if hum and hum.Health > 0 then
-                AnimationDelay = os.time()
-                pcall(function()
-                    hum:LoadAnimation(FarmAnimation):Play()
-                end)
+            AnimationDelay = os.time()
+            local animIdStr = FarmAnimation and tostring(FarmAnimation.AnimationId or "")
+            if animIdStr and string.match(animIdStr, "%d+$") then
+                local char = LocalPlayer and LocalPlayer.Character
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if hum and hum.Health > 0 then
+                    pcall(function()
+                        hum:LoadAnimation(FarmAnimation):Play()
+                    end)
+                end
             end
         end
         local meleeOk, meleeErr = xpcall(function()
@@ -16996,9 +18400,12 @@ local function KaitunRestorePlayerState()
     end
 end
 
+local mainRunnerToken = (getgenv().__NatAovMainRunnerId or 0) + 1
+getgenv().__NatAovMainRunnerId = mainRunnerToken
+
 -- Đồng bộ _G.Stop liên tục theo công tắc AutoKaitun (chặn TweenController tạo tween mới ngay khi tắt)
 task.spawn(function()
-    while true do
+    while getgenv().__NatAovMainRunnerId == mainRunnerToken do
         _G.Stop = not getgenv().AutoKaitun
         task.wait(0.1)
     end
@@ -17006,10 +18413,13 @@ end)
 
 task.spawn(function()
     local consecutiveFailures = 0
-    while true do
+    while getgenv().__NatAovMainRunnerId == mainRunnerToken do
         repeat
-            task.wait()
-        until getgenv().AutoKaitun
+            task.wait(0.1)
+        until getgenv().AutoKaitun or getgenv().__NatAovMainRunnerId ~= mainRunnerToken
+        if getgenv().__NatAovMainRunnerId ~= mainRunnerToken then
+            break
+        end
         _G.Stop = false
         local ok, err = pcall(sigmahub)
         KaitunRestorePlayerState()
@@ -17075,19 +18485,42 @@ task.spawn(function()
                 end
             end
 
+            local storeCd = nil
+            if ScriptStorage then
+                ScriptStorage._storeFruitCooldown = ScriptStorage._storeFruitCooldown or {}
+                storeCd = ScriptStorage._storeFruitCooldown
+            else
+                getgenv().__NatAovStoreFruitCooldown = getgenv().__NatAovStoreFruitCooldown or {}
+                storeCd = getgenv().__NatAovStoreFruitCooldown
+            end
             for _, tool in ipairs(list) do
                 local tenTrai = tool:GetAttribute("OriginalName") or tool.Name
-                if not (ScriptStorage and ScriptStorage.IgnoreStoreFruits and (table.find(ScriptStorage.IgnoreStoreFruits, tenTrai) or table.find(ScriptStorage.IgnoreStoreFruits, tool.Name))) then
+                local onCooldown = (storeCd[tenTrai] or 0) > os.clock()
+                if not onCooldown and not (ScriptStorage and ScriptStorage.IgnoreStoreFruits and (table.find(ScriptStorage.IgnoreStoreFruits, tenTrai) or table.find(ScriptStorage.IgnoreStoreFruits, tool.Name))) then
                     CommF:InvokeServer("StoreFruit", tenTrai, tool)
                     task.wait(0.5)
+                    if tool.Parent and (tool.Parent == character or tool.Parent == backpack) then
+                        storeCd[tenTrai] = os.clock() + 180
+                    end
                 end
             end
         end)
     end
 
+    local _nextGachaTryAt = 0
     local function RandomTraiTuXa()
         if not getgenv().AutoKaitun then return end
+        local nowSec = os.clock()
+        if nowSec < _nextGachaTryAt then return end
         pcall(function()
+            LocalPlayer = LocalPlayer or Players.LocalPlayer
+            local dataFolder = LocalPlayer and LocalPlayer:FindFirstChild("Data")
+            local levelVal = dataFolder and dataFolder:FindFirstChild("Level") and dataFolder.Level.Value or 0
+            local beliVal = dataFolder and dataFolder:FindFirstChild("Beli") and dataFolder.Beli.Value or 0
+            if levelVal < 50 or beliVal < 25000 then
+                _nextGachaTryAt = os.clock() + 120
+                return
+            end
             CatTraiVaoRuong()
             local CommF = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("CommF_")
             local success, res = pcall(function()
@@ -17105,17 +18538,23 @@ task.spawn(function()
                     end
                 end)
             end
-            if res then
+            if res and type(res) ~= "string" then
+                _nextGachaTryAt = os.clock() + 120
                 task.wait(1.5)
                 CatTraiVaoRuong()
+            else
+                _nextGachaTryAt = os.clock() + 300
             end
         end)
     end
 
-    while true do
+    while getgenv().__NatAovMainRunnerId == mainRunnerToken do
         repeat
             task.wait(1)
-        until getgenv().AutoKaitun and not _G.Stop
+        until (getgenv().AutoKaitun and not _G.Stop) or getgenv().__NatAovMainRunnerId ~= mainRunnerToken
+        if getgenv().__NatAovMainRunnerId ~= mainRunnerToken then
+            break
+        end
         RandomTraiTuXa()
         task.wait(60)
     end
