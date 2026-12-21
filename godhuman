@@ -337,6 +337,7 @@ do
         ["Team"] = "Pirates",
         ["Tween Speed"] = 110,
         ["Auto Add Stats"] = true,
+        ["Bring Mob"] = true,
         ["Bypass Teleport"] = {
             ["Enabled"] = false,
             ["Delay Reset"] = 4,
@@ -429,6 +430,13 @@ do
         end
         if userSetting["Auto Add Stats"] == nil and extSet["AutoAddStats"] ~= nil then
             userSetting["Auto Add Stats"] = extSet["AutoAddStats"]
+        end
+        if userSetting["Bring Mob"] == nil then
+            if extSet["BringMob"] ~= nil then
+                userSetting["Bring Mob"] = extSet["BringMob"]
+            elseif extSet["Bring Mob"] ~= nil then
+                userSetting["Bring Mob"] = extSet["Bring Mob"]
+            end
         end
         if type(userSetting["Setting Hop"]) ~= "table" then
             userSetting["Setting Hop"] = {}
@@ -1070,23 +1078,26 @@ function sigmahub()
         end
         if typeof(isnetworkowner) == "function" then
             local success, isOwner = pcall(isnetworkowner, part)
-            return success and isOwner == true
+            if success then
+                return isOwner == true
+            end
         end
         local okRecv, recvAge = pcall(function()
             return part.ReceiveAge
         end)
         if okRecv and type(recvAge) == "number" then
-            return recvAge <= 0.02
+            return recvAge <= 0.35
         end
-        return false
+        return true
     end
 
     local function safe_sethiddenproperty(inst, prop, val)
-        if prop == "SimulationRadius" or prop == "MaxSimulationRadius" then
-            return
-        end
         if typeof(sethiddenproperty) == "function" then
             pcall(sethiddenproperty, inst, prop, val)
+        elseif inst and (prop == "SimulationRadius" or prop == "MaxSimulationRadius") then
+            pcall(function()
+                inst[prop] = val
+            end)
         end
     end
 
@@ -4743,7 +4754,7 @@ function sigmahub()
     end
     CombatController = {
         GRAB = true,
-        GRAB_DISTANCE = SeaIndex == 1 and 55 or 62,
+        GRAB_DISTANCE = SeaIndex == 1 and 200 or 260,
         MAX_ATTACK_DURATION = 15,
         MAX_ATTACK_DURATION_2 = 60,
         LEVITATE_TIME = 0,
@@ -4755,69 +4766,6 @@ function sigmahub()
             return true
         end
         return IsBossTargetEntity(enemy, hum)
-    end
-    function CombatController.Grab(mobName)
-        if not CombatController.GRAB or (GrabDebounce and (os.clock() - GrabDebounce) < 0.65) then
-            return
-        end
-        if getgenv().__KaitunSafetyPauseUntil and os.clock() < getgenv().__KaitunSafetyPauseUntil then
-            return
-        end
-        if GetCurrentNetworkPing() > 420 then
-            return
-        end
-        GrabDebounce = os.clock()
-        local myChar = LocalPlayer and LocalPlayer.Character
-        local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
-        if not myHrp or not MonResult or not MonResult:FindFirstChild("HumanoidRootPart") then
-            return
-        end
-        local targetHum = MonResult:FindFirstChildOfClass("Humanoid")
-        if IsBossMobForGrab(MonResult, targetHum) then
-            return
-        end
-        local targetRoot = MonResult.HumanoidRootPart
-        local targetPos = targetRoot.Position
-        local targetName = MonResult.Name
-        local enemiesFolder = Services.Workspace:FindFirstChild("Enemies")
-        if not enemiesFolder then
-            return
-        end
-
-        local hasNativeNetOwner = typeof(isnetworkowner) == "function"
-        local maxGrabDistance = hasNativeNetOwner and (CombatController.GRAB_DISTANCE or 60) or 42
-        local maxPerTick = hasNativeNetOwner and 3 or 2
-        local grabbedCount = 0
-        for _, enemy in ipairs(enemiesFolder:GetChildren()) do
-            if grabbedCount >= maxPerTick then
-                break
-            end
-            if enemy ~= MonResult and (enemy.Name == targetName or (mobName ~= "" and enemy.Name == mobName)) then
-                local hum = enemy:FindFirstChildOfClass("Humanoid")
-                local root = enemy:FindFirstChild("HumanoidRootPart")
-                if hum and root and hum.Health > 0 and not IsBossMobForGrab(enemy, hum) then
-                    local distToTarget = (root.Position - targetPos).Magnitude
-                    local distToPlayer = (root.Position - myHrp.Position).Magnitude
-                    if distToTarget <= maxGrabDistance and distToTarget > 8 and distToPlayer <= 78 then
-                        if safe_isnetworkowner(root) then
-                            root.CanCollide = false
-                            root.CFrame = targetRoot.CFrame
-                                * CFrame.new(math.random(-2, 2), 0, math.random(-2, 2))
-                            pcall(function()
-                                root.AssemblyLinearVelocity = Vector3.zero
-                                root.AssemblyAngularVelocity = Vector3.zero
-                            end)
-                            enemy:SetAttribute("IsGrabbed", true)
-                            grabbedCount = grabbedCount + 1
-                        end
-                    end
-                end
-            end
-        end
-    end
-    local function GetEntityDistance(entity)
-        local rootPart = entity and entity:FindFirstChild("HumanoidRootPart")
-        return rootPart and math.floor(CalculateDistance(rootPart.CFrame)) or math.huge
     end
     local function MatchesTargetMobName(entityName, targetNames)
         local cleanEntity = tostring(entityName or "")
@@ -4842,6 +4790,110 @@ function sigmahub()
             end
         end
         return false
+    end
+    function CombatController.Grab(mobName)
+        local curSet = getgenv().SettingFarm or farmSettings
+        if curSet and curSet["Bring Mob"] == false then
+            return
+        end
+        if not CombatController.GRAB or (GrabDebounce and (os.clock() - GrabDebounce) < 0.18) then
+            return
+        end
+        if getgenv().__KaitunSafetyPauseUntil and os.clock() < getgenv().__KaitunSafetyPauseUntil then
+            return
+        end
+        if GetCurrentNetworkPing() > 500 then
+            return
+        end
+        GrabDebounce = os.clock()
+        local myChar = LocalPlayer and LocalPlayer.Character
+        local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
+        if not myHrp or not MonResult or not MonResult:FindFirstChild("HumanoidRootPart") then
+            return
+        end
+        local targetHum = MonResult:FindFirstChildOfClass("Humanoid")
+        if IsBossMobForGrab(MonResult, targetHum) then
+            return
+        end
+        local nowClk = os.clock()
+        if not ScriptStorage._lastSimRadiusAt or (nowClk - ScriptStorage._lastSimRadiusAt) >= 1.0 then
+            ScriptStorage._lastSimRadiusAt = nowClk
+            safe_sethiddenproperty(LocalPlayer, "SimulationRadius", math.huge)
+            safe_sethiddenproperty(LocalPlayer, "MaxSimulationRadius", math.huge)
+        end
+        local targetRoot = MonResult.HumanoidRootPart
+        local targetPos = targetRoot.Position
+        local targetName = MonResult.Name
+        local enemiesFolder = Services.Workspace:FindFirstChild("Enemies")
+        if not enemiesFolder then
+            return
+        end
+
+        if safe_isnetworkowner(targetRoot) then
+            targetRoot.CanCollide = false
+            pcall(function()
+                targetHum.WalkSpeed = 0
+                targetHum.JumpPower = 0
+                targetRoot.AssemblyLinearVelocity = Vector3.zero
+                targetRoot.AssemblyAngularVelocity = Vector3.zero
+            end)
+        end
+
+        local isRaidNow = typeof(IsInActiveRaid) == "function" and IsInActiveRaid()
+        local maxGrabDistance = CombatController.GRAB_DISTANCE or 250
+        local maxPerTick = 12
+        local grabbedCount = 0
+        for _, enemy in ipairs(enemiesFolder:GetChildren()) do
+            if grabbedCount >= maxPerTick then
+                break
+            end
+            if enemy ~= MonResult and (enemy:GetAttribute("FailureCount") or 0) < 3 then
+                local matchesMob = isRaidNow
+                    or enemy.Name == targetName
+                    or (mobName ~= "" and enemy.Name == mobName)
+                    or MatchesTargetMobName(enemy.Name, { targetName, mobName })
+                if matchesMob then
+                    local hum = enemy:FindFirstChildOfClass("Humanoid")
+                    local root = enemy:FindFirstChild("HumanoidRootPart")
+                    if hum and root and hum.Health > 0 and not IsBossMobForGrab(enemy, hum) then
+                        local distToTarget = (root.Position - targetPos).Magnitude
+                        local distToPlayer = (root.Position - myHrp.Position).Magnitude
+                        if distToTarget <= maxGrabDistance and distToPlayer <= (maxGrabDistance + 60) then
+                            if safe_isnetworkowner(root) then
+                                root.CanCollide = false
+                                pcall(function()
+                                    hum.WalkSpeed = 0
+                                    hum.JumpPower = 0
+                                    if distToTarget > 3 then
+                                        root.CFrame = targetRoot.CFrame
+                                            * CFrame.new(math.random(-1, 1), 0, math.random(-1, 1))
+                                    end
+                                    root.AssemblyLinearVelocity = Vector3.zero
+                                    root.AssemblyAngularVelocity = Vector3.zero
+                                    local bv = root:FindFirstChild("BringMobBV")
+                                    if not bv then
+                                        bv = Instance.new("BodyVelocity")
+                                        bv.Name = "BringMobBV"
+                                        bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+                                        bv.Velocity = Vector3.zero
+                                        bv.Parent = root
+                                    elseif bv.MaxForce ~= Vector3.new(1e9, 1e9, 1e9) then
+                                        bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+                                        bv.Velocity = Vector3.zero
+                                    end
+                                end)
+                                enemy:SetAttribute("IsGrabbed", true)
+                                grabbedCount = grabbedCount + 1
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    local function GetEntityDistance(entity)
+        local rootPart = entity and entity:FindFirstChild("HumanoidRootPart")
+        return rootPart and math.floor(CalculateDistance(rootPart.CFrame)) or math.huge
     end
     function CombatController.Search(names, allowFailedFallback)
         local candidates = {}
@@ -5056,11 +5108,13 @@ function sigmahub()
                             or (CaculateCircreDirection(monRoot.CFrame, circleRad) + Vector3.new(0, hoverY, 0))
                     end
                     TweenController.Create(flyTarget)
+                    if CaculateDistance(monRoot.Position) <= 140 and enemiesFolder and MonResult:IsDescendantOf(enemiesFolder) then
+                        CombatController.Grab(mobName or "")
+                    end
                     if CaculateDistance(monRoot.Position) <= 90 and enemiesFolder and MonResult:IsDescendantOf(enemiesFolder) then
                         if onGiveUp then
                             onGiveUp()
                         end
-                        CombatController.Grab(mobName or "")
                         if MonResult.Name ~= "Core" then
                             if monHumanoid.Health < lastObservedHealth then
                                 lastObservedHealth = monHumanoid.Health
