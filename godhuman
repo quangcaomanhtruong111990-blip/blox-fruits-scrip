@@ -2467,6 +2467,12 @@ function sigmahub()
         end
         DebugLog("[ Debug ] re-registering events")
         ScriptStorage._lastRespawnAt = os.clock()
+        ScriptStorage._raidHealLift = false
+        local rcObj = FunctionsHandler and rawget(FunctionsHandler, "RaidController")
+        if ScriptStorage._wasInRaidCombat or (rcObj and rcObj.Get and rcObj:Get("IsInRaidProcess")) then
+            ScriptStorage._diedInRaid = true
+            ScriptStorage._lastRaidDeathAt = os.clock()
+        end
         if TweenController and TweenController.Reset then
             pcall(TweenController.Reset)
         end
@@ -4474,7 +4480,7 @@ function sigmahub()
     local _noclipOrigCollide = {}
     local _noclipScanAt = 0
     local _noclipApplied = false
-    local function RestoreNoclipState()
+    local function RestoreNoclipState(releaseHover)
         if _noclipApplied then
             for i = 1, #_noclipParts do
                 local part = _noclipParts[i]
@@ -4488,21 +4494,45 @@ function sigmahub()
             _noclipApplied = false
         end
         local char = LocalPlayer and LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
         local head = char and char:FindFirstChild("Head")
         local bv = head and head:FindFirstChild("eltrul")
-        if bv then
+        local keepHover = (not releaseHover)
+            and (not _G.Stop)
+            and hum
+            and hum.Health > 0
+            and ((os.clock() - (ScriptStorage._lastTweenActiveAt or 0)) <= 1.2)
+        if bv and not keepHover then
             bv.Velocity = Vector3.zero
             bv.MaxForce = Vector3.zero
         end
     end
     ScriptStorage.Connections.TweenNoClip = Services.RunService.Stepped:Connect(function()
-        if _G.Stop or not TweenInstance or TweenInstance.PlaybackState ~= Enum.PlaybackState.Playing then
-            if _noclipApplied then
-                RestoreNoclipState()
+        local char = LocalPlayer and LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local head = char and char:FindFirstChild("Head")
+        local isActivelyTweening = (not _G.Stop) and TweenInstance and TweenInstance.PlaybackState == Enum.PlaybackState.Playing
+        if not isActivelyTweening then
+            local keepHover = (not _G.Stop)
+                and hum
+                and hum.Health > 0
+                and ((os.clock() - (ScriptStorage._lastTweenActiveAt or 0)) <= 1.2)
+            if _noclipApplied or not keepHover then
+                RestoreNoclipState(not keepHover)
+            end
+            if keepHover and head and hrp then
+                local bv = head:FindFirstChild("eltrul")
+                if bv then
+                    bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+                    bv.Velocity = Vector3.zero
+                end
+                if hrp.AssemblyLinearVelocity.Y < -2 then
+                    hrp.AssemblyLinearVelocity = Vector3.zero
+                end
             end
             return
         end
-        local char = LocalPlayer and LocalPlayer.Character
         if not char then
             return
         end
@@ -4564,13 +4594,14 @@ function sigmahub()
         _lastSampleTargetPos = nil
         _lastSampleTargetDist = nil
         _lastSampleAt = 0
+        ScriptStorage._lastTweenActiveAt = 0
         if TweenInstance then
             pcall(function()
                 TweenInstance:Cancel()
             end)
             TweenInstance = nil
         end
-        pcall(RestoreNoclipState)
+        pcall(RestoreNoclipState, true)
     end
     IsPosInUnderwaterCity = function(pos)
         if not pos then
@@ -4760,6 +4791,7 @@ function sigmahub()
         end
 
         local now = os.clock()
+        ScriptStorage._lastTweenActiveAt = now
         local bv = head:FindFirstChild("eltrul")
         if not bv then
             bv = Instance.new("BodyVelocity")
@@ -4845,11 +4877,12 @@ function sigmahub()
                 end
             end
             if not isStuck then
+                local needVerticalClimb = inRaidNow and (targetCFrame.Position.Y - hrp.Position.Y) > 4
                 local repathThreshold = (travelDist <= 45) and 6 or 12
-                if (_lastTweenPos - targetCFrame.Position).Magnitude < repathThreshold then
+                if not needVerticalClimb and (_lastTweenPos - targetCFrame.Position).Magnitude < repathThreshold then
                     return
                 end
-                if travelDist > 25 and (now - _lastTweenStartAt) < 0.3 then
+                if not needVerticalClimb and travelDist > 25 and (now - _lastTweenStartAt) < 0.3 then
                     return
                 end
             end
@@ -4883,11 +4916,11 @@ function sigmahub()
         local configuredSpeed = tonumber(overrideSpeed)
             or tonumber(currentSettings and currentSettings["Tween Speed"])
             or 110
-        configuredSpeed = math.clamp(configuredSpeed, 40, 165)
+        configuredSpeed = math.clamp(configuredSpeed, inRaidNow and 130 or 40, 165)
         if ScriptStorage and (ScriptStorage._rollbackSlowUntil or 0) > now then
             configuredSpeed = math.min(configuredSpeed, 85)
         end
-        local travelSpeed = (travelDist < 18 and math.min(80, configuredSpeed) or configuredSpeed)
+        local travelSpeed = (travelDist < 18 and math.min(inRaidNow and 115 or 80, configuredSpeed) or configuredSpeed)
         local duration = math.max(travelDist / travelSpeed, 0.05)
 
         TweenInstance = Services.TweenService:Create(
@@ -4972,7 +5005,7 @@ function sigmahub()
         local isInRaidNow = typeof(IsInActiveRaid) == "function" and IsInActiveRaid()
         local monHum = MonResult and MonResult:FindFirstChildOfClass("Humanoid")
         local targetingBoss = MonResult and IsBossTargetEntity(MonResult, monHum)
-        local maxHitRange = isInRaidNow and 42 or (targetingBoss and 38 or 34)
+        local maxHitRange = isInRaidNow and 60 or (targetingBoss and 40 or 35)
         local enemiesFolder = workspace:FindFirstChild("Enemies")
         if enemiesFolder then
             if
@@ -5341,6 +5374,11 @@ function sigmahub()
                     local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
                     local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
                     if not myChar or not myHum or not myHrp or myHum.Health <= 0 then
+                        ScriptStorage._raidHealLift = false
+                        if (opts and opts.IsRaid) or (typeof(IsInActiveRaid) == "function" and IsInActiveRaid()) then
+                            ScriptStorage._diedInRaid = true
+                            ScriptStorage._lastRaidDeathAt = os.clock()
+                        end
                         if TweenController and TweenController.Reset then
                             pcall(TweenController.Reset)
                         end
@@ -5408,28 +5446,48 @@ function sigmahub()
 
                     local isBossTarget = IsBossTargetEntity(MonResult, monHumanoid)
                     local isRaidCombat = (opts and opts.IsRaid) or (typeof(IsInActiveRaid) == "function" and IsInActiveRaid())
-                    local hoverY = isRaidCombat and 32
+                    if isRaidCombat then
+                        ScriptStorage._wasInRaidCombat = true
+                        if myHum.MaxHealth > 0 then
+                            local hpRatio = myHum.Health / myHum.MaxHealth
+                            if hpRatio <= 0.42 then
+                                ScriptStorage._raidHealLift = true
+                            elseif ScriptStorage._raidHealLift and hpRatio >= 0.75 then
+                                ScriptStorage._raidHealLift = false
+                            end
+                        end
+                    else
+                        ScriptStorage._raidHealLift = false
+                    end
+                    local hoverY = isRaidCombat
+                        and (ScriptStorage._raidHealLift and 115 or (isBossTarget and 48 or 45))
                         or (MonResult.Name == "Cursed Skeleton" and 14)
                         or (MonResult.Name == "Don Swan" and 18)
                         or (isBossTarget and 17)
                         or (((ScriptStorage.PlayerData and ScriptStorage.PlayerData.Level) or 1) < 50 and 26 or 22)
-                    local circleRad = isBossTarget and 10 or 14
+                    local circleRad = isRaidCombat and 4 or (isBossTarget and 10 or 14)
                     local flyTarget
                     if isRaidCombat then
-                        local circlePos = CaculateCircreDirection(monRoot.CFrame, 10)
-                        flyTarget = (CaculateDistance(monRoot.Position) > 70)
-                            and CFrame.new(monRoot.Position.X, monRoot.Position.Y + hoverY + 4, monRoot.Position.Z)
-                            or CFrame.new(circlePos.Position.X, monRoot.Position.Y + hoverY, circlePos.Position.Z)
+                        local safeRaidY = math.max(monRoot.Position.Y + hoverY, ScriptStorage._raidHealLift and 120 or 44)
+                        if ScriptStorage._raidHealLift then
+                            flyTarget = CFrame.new(monRoot.Position.X, safeRaidY, monRoot.Position.Z)
+                            SetTask("SubTask", "Auto Raid | Máu thấp -> Bay cao hồi máu")
+                        else
+                            local circlePos = CaculateCircreDirection(monRoot.CFrame, circleRad)
+                            flyTarget = (CaculateDistance(monRoot.Position) > 70)
+                                and CFrame.new(monRoot.Position.X, safeRaidY + 4, monRoot.Position.Z)
+                                or CFrame.new(circlePos.Position.X, safeRaidY, circlePos.Position.Z)
+                        end
                     else
                         flyTarget = (CaculateDistance(monRoot.Position) > 70)
                             and (CFrame.new(monRoot.Position) + Vector3.new(0, hoverY + 4, 0))
                             or (CaculateCircreDirection(monRoot.CFrame, circleRad) + Vector3.new(0, hoverY, 0))
                     end
                     TweenController.Create(flyTarget)
-                    if CaculateDistance(monRoot.Position) <= 140 and enemiesFolder and MonResult:IsDescendantOf(enemiesFolder) then
+                    if not (isRaidCombat and ScriptStorage._raidHealLift) and CaculateDistance(monRoot.Position) <= 140 and enemiesFolder and MonResult:IsDescendantOf(enemiesFolder) then
                         CombatController.Grab(mobName or "")
                     end
-                    if CaculateDistance(monRoot.Position) <= 90 and enemiesFolder and MonResult:IsDescendantOf(enemiesFolder) then
+                    if not (isRaidCombat and ScriptStorage._raidHealLift) and CaculateDistance(monRoot.Position) <= 90 and enemiesFolder and MonResult:IsDescendantOf(enemiesFolder) then
                         if onGiveUp then
                             onGiveUp()
                         end
@@ -11154,10 +11212,8 @@ function sigmahub()
             return base
         end
 
-        local needReserveTrevor = (SeaIndex == 2)
-            and FunctionsHandler.Trevor
-            and (FunctionsHandler.Trevor:Get("IsCompleted") ~= true)
-        local maxAllowedPrice = needReserveTrevor and 999999 or 1000000
+        -- Bảo vệ mọi trái >= 1,000,000 Beli (Quake trở lên) khỏi bị đốt nhầm làm Chip Raid
+        local maxAllowedPrice = 999999
 
         local function ResolveRaidableCandidate(rawName, rawPrice, isStrictBloxFruit)
             local base = ExtractBaseFruitName(rawName, isStrictBloxFruit)
@@ -11525,6 +11581,54 @@ function sigmahub()
 
         return nil
     end)
+    FunctionsHandler.RaidController:RegisterMethod("HandleRaidExit", function()
+        local dataFolder = LocalPlayer and LocalPlayer:FindFirstChild("Data")
+        local curFrags = (dataFolder and dataFolder:FindFirstChild("Fragments") and dataFolder.Fragments.Value)
+            or (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Fragments)
+            or 0
+        if ScriptStorage.PlayerData then
+            ScriptStorage.PlayerData.Fragments = curFrags
+        end
+        local startFrags = ScriptStorage._raidFragmentsAtStart
+        local gainedFragments = (startFrags ~= nil and curFrags > startFrags)
+        local diedRecently = ScriptStorage._diedInRaid
+            or not CheckIsPlayerAlive(LocalPlayer)
+            or (ScriptStorage._lastRaidDeathAt and (os.clock() - ScriptStorage._lastRaidDeathAt) < 25)
+
+        FunctionsHandler.RaidController:Set("IsInRaidProcess", false)
+        ScriptStorage._wasInRaidCombat = false
+        ScriptStorage._raidHealLift = false
+        ScriptStorage._raidFragmentsAtStart = nil
+
+        if gainedFragments and not diedRecently then
+            ScriptStorage._raidConsecutiveDeaths = 0
+            ScriptStorage._diedInRaid = false
+            SetTask("MainTask", "Auto Raid | Completed!")
+            return true
+        end
+
+        if diedRecently or not gainedFragments then
+            if diedRecently then
+                ScriptStorage._raidConsecutiveDeaths = (ScriptStorage._raidConsecutiveDeaths or 0) + 1
+                local cdSec = (ScriptStorage._raidConsecutiveDeaths >= 2) and 600 or 120
+                getgenv().__RaidExchangeCooldownUntil = os.time() + cdSec
+                ScriptStorage._diedInRaid = false
+                alert(
+                    "Auto Raid",
+                    "Chết trong Raid ("
+                        .. tostring(ScriptStorage._raidConsecutiveDeaths)
+                        .. " lần) -> Tạm dừng đổi trái "
+                        .. tostring(cdSec)
+                        .. "s để tránh mất hết trái!"
+                )
+                SetTask("MainTask", "Auto Raid | Chết trong Raid -> Nghỉ " .. tostring(cdSec) .. "s")
+                return false
+            end
+        end
+        ScriptStorage._diedInRaid = false
+        SetTask("MainTask", "Auto Raid | Finished")
+        return true
+    end)
     FunctionsHandler.RaidController:RegisterMethod("Start", function()
         if not FunctionsHandler.RaidController:Get("CurrentChip") then
             FunctionsHandler.RaidController.Methods.RefreshRaidType:Call()
@@ -11553,7 +11657,10 @@ function sigmahub()
                 task.wait(0.3)
             end
             if not raidIslandLocation and not timerActiveNow and not loadedRaidAnchor then
-                FunctionsHandler.RaidController:Set("IsInRaidProcess", false)
+                FunctionsHandler.RaidController.Methods.HandleRaidExit:Call()
+                if getgenv().__RaidExchangeCooldownUntil and os.time() < getgenv().__RaidExchangeCooldownUntil then
+                    return
+                end
             end
         end
 
@@ -11619,6 +11726,10 @@ function sigmahub()
 
             -- Mua Special Microchip nếu chưa có
             if not CheckSpecialMicrochip() then
+                if ScriptStorage._diedInRaid or (ScriptStorage._lastRaidDeathAt and (os.clock() - ScriptStorage._lastRaidDeathAt) < 25) then
+                    FunctionsHandler.RaidController.Methods.HandleRaidExit:Call()
+                    return
+                end
                 if (getgenv().__RaidExchangeCooldownUntil and os.time() < getgenv().__RaidExchangeCooldownUntil)
                     or (getgenv().__LastRaidFruitExchangeAt and (os.clock() - getgenv().__LastRaidFruitExchangeAt) < 12)
                 then
@@ -11926,6 +12037,13 @@ function sigmahub()
                 task.wait(0.5)
                 local checkIsland = FunctionsHandler.RaidController.Methods.GetCurrentRaidIsland:Call()
                 if checkIsland or (typeof(IsRaidTimerActive) == "function" and IsRaidTimerActive()) then
+                    local df = LocalPlayer and LocalPlayer:FindFirstChild("Data")
+                    ScriptStorage._raidFragmentsAtStart = (df and df:FindFirstChild("Fragments") and df.Fragments.Value)
+                        or (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Fragments)
+                        or 0
+                    ScriptStorage._diedInRaid = false
+                    ScriptStorage._wasInRaidCombat = true
+                    ScriptStorage._raidHealLift = false
                     alert("Auto Raid", "Entering raid island!")
                     break
                 end
@@ -11968,6 +12086,13 @@ function sigmahub()
             end
 
             FunctionsHandler.RaidController:Set("IsInRaidProcess", true)
+            if ScriptStorage._raidFragmentsAtStart == nil then
+                local df = LocalPlayer and LocalPlayer:FindFirstChild("Data")
+                ScriptStorage._raidFragmentsAtStart = (df and df:FindFirstChild("Fragments") and df.Fragments.Value)
+                    or (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Fragments)
+                    or 0
+            end
+            ScriptStorage._wasInRaidCombat = true
             SetTask("MainTask", "Auto Raid | " .. raidIslandLocation.Name .. " | Wave Progress")
             local nearestEnemy, nearestDist = nil, math.huge
             local failedEnemies = {}
@@ -12006,8 +12131,7 @@ function sigmahub()
                 CombatController.Attack(nearestEnemy.Name, nil, nil, nil, { TargetInstance = nearestEnemy, IsRaid = true })
                 local checkIsland = FunctionsHandler.RaidController.Methods.GetCurrentRaidIsland:Call()
                 if not checkIsland and not (typeof(IsRaidTimerActive) == "function" and IsRaidTimerActive()) then
-                    FunctionsHandler.RaidController:Set("IsInRaidProcess", false)
-                    SetTask("MainTask", "Auto Raid | Completed!")
+                    FunctionsHandler.RaidController.Methods.HandleRaidExit:Call()
                 end
             else
                 local hoverPos = nil
@@ -12027,11 +12151,11 @@ function sigmahub()
                         end
                     end
                     if bestNext then
-                        hoverPos = bestNext.Position + Vector3.new(0, 80, 0)
+                        hoverPos = Vector3.new(bestNext.Position.X, math.max(bestNext.Position.Y + 80, 85), bestNext.Position.Z)
                     end
                 end
                 if not hoverPos then
-                    hoverPos = islandPos + Vector3.new(0, 100, 0)
+                    hoverPos = Vector3.new(islandPos.X, math.max(islandPos.Y + 100, 100), islandPos.Z)
                 end
                 if hoverPos then
                     TweenController.Create(hoverPos, true)
