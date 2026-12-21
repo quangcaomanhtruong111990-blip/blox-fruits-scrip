@@ -539,13 +539,46 @@ do
         end
     end
 
+    if type(userSetting["Sniper Fruit"]) == "table" then
+        if type(userSetting["Sniper Fruit Shop"]) ~= "table" then
+            userSetting["Sniper Fruit Shop"] = {}
+        end
+        local srcSF = userSetting["Sniper Fruit"]
+        local dstSF = userSetting["Sniper Fruit Shop"]
+        if dstSF["Enabled"] == nil and srcSF["Enabled"] ~= nil then
+            dstSF["Enabled"] = srcSF["Enabled"]
+        end
+        if dstSF["IncludeMirage"] == nil and srcSF["IncludeMirage"] ~= nil then
+            dstSF["IncludeMirage"] = srcSF["IncludeMirage"]
+        end
+        if dstSF["Fruit Want Buy"] == nil and type(srcSF["Fruit"]) == "table" then
+            dstSF["Fruit Want Buy"] = srcSF["Fruit"]
+        end
+    end
+
+    local function IsArrayTable(tbl)
+        if type(tbl) ~= "table" then
+            return false
+        end
+        local count = 0
+        for k in pairs(tbl) do
+            if type(k) ~= "number" or k < 1 or k % 1 ~= 0 then
+                return false
+            end
+            count = count + 1
+        end
+        return count > 0 and count == #tbl
+    end
+
     local function DeepFillDefaults(dst, defaults)
         for k, v in pairs(defaults) do
             if type(v) == "table" then
                 if type(dst[k]) ~= "table" then
                     dst[k] = {}
+                    DeepFillDefaults(dst[k], v)
+                elseif not (IsArrayTable(v) and #dst[k] > 0) then
+                    DeepFillDefaults(dst[k], v)
                 end
-                DeepFillDefaults(dst[k], v)
             elseif dst[k] == nil then
                 dst[k] = v
             end
@@ -859,19 +892,30 @@ function sigmahub()
             if wantBase == shopBase then
                 return true
             end
-            if wantBase == "dragon" and string.find(shopBase, "^dragon") then
+            if wantBase == "dragon" and string.find(shopBase, "dragon", 1, true) then
                 return true
             end
             return false
         end
         local fruitAttemptCooldown = {}
+        local statusNotifyCooldown = {}
+        local function NotifySniperOnce(key, ttlSec, title, msg)
+            local nowSec = os.time()
+            if (statusNotifyCooldown[key] or 0) <= nowSec then
+                statusNotifyCooldown[key] = nowSec + (ttlSec or 300)
+                alert(title, msg)
+            end
+        end
 
-        while task.wait(15) do
+        local isFirstRun = true
+        while true do
+            task.wait(isFirstRun and 2 or 12)
+            isFirstRun = false
             if not IsCurrentSession() then
                 break
             end
             if IsSessionActive() then
-                pcall(function()
+                local okLoop, errLoop = pcall(function()
                     local currentSettings = getgenv().SettingFarm or {}
                     local sniperConfig = currentSettings["Sniper Fruit Shop"]
                     local isSniperEnabled = (sniperConfig and sniperConfig["Enabled"]) or getgenv().AutoBuyFruitSniper
@@ -915,51 +959,133 @@ function sigmahub()
                         return
                     end
 
+                    local function InvokePurchaseFruit(entryName, isMirageStock)
+                        local attempts = isMirageStock
+                            and { true, false }
+                            or { false, true }
+                        local lastRes = nil
+                        for _, useThirdArg in ipairs(attempts) do
+                            local okBuy, buyRes = pcall(function()
+                                if useThirdArg then
+                                    return Remotes.CommF_:InvokeServer("PurchaseRawFruit", entryName, isMirageStock and true or false)
+                                end
+                                return Remotes.CommF_:InvokeServer("PurchaseRawFruit", entryName)
+                            end)
+                            lastRes = buyRes
+                            task.wait(0.45)
+                            pcall(RefreshPlayerData)
+                            local afterFruit = tostring((dfObj and dfObj.Value) or (ScriptStorage.PlayerData and ScriptStorage.PlayerData.DevilFruit) or "")
+                            local afterBeli = tonumber((beliObj and beliObj.Value) or (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Beli)) or currentBeli
+                            local buyStr = type(buyRes) == "string" and string.lower(buyRes) or ""
+                            local verified = okBuy and (
+                                buyRes == 0
+                                or buyRes == 1
+                                or buyRes == true
+                                or string.find(buyStr, "success", 1, true)
+                                or string.find(buyStr, "bought", 1, true)
+                                or string.find(buyStr, "purchased", 1, true)
+                                or (afterBeli < currentBeli)
+                                or (afterFruit ~= "" and afterFruit ~= currentFruit and DoesFruitMatch(entryName, afterFruit))
+                            )
+                            if verified then
+                                return true, buyRes, afterFruit
+                            end
+                        end
+                        return false, lastRes, currentFruit
+                    end
+
+                    local function TryMoveNearDealer(isMirageStock)
+                        local dealerName = isMirageStock and "Advanced Fruit Dealer" or "Blox Fruit Dealer"
+                        local npcFolder = workspace and workspace:FindFirstChild("NPCs")
+                        local npc = npcFolder and npcFolder:FindFirstChild(dealerName)
+                        if not npc then
+                            return false
+                        end
+                        local okP, piv = pcall(function()
+                            return npc:GetPivot()
+                        end)
+                        if not (okP and piv) then
+                            return false
+                        end
+                        if typeof(TweenTo) == "function" then
+                            pcall(TweenTo, piv * CFrame.new(0, 0, 4))
+                            task.wait(0.25)
+                            return true
+                        end
+                        return false
+                    end
+
                     local function TryBuyFromStock(isMirageStock)
                         local okStock, shopFruits = pcall(function()
-                            if isMirageStock then
-                                return Remotes.CommF_:InvokeServer("GetFruits", true)
+                            local res = Remotes.CommF_:InvokeServer("GetFruits", isMirageStock and true or false)
+                            if (type(res) ~= "table" or next(res) == nil) and not isMirageStock then
+                                res = Remotes.CommF_:InvokeServer("GetFruits")
                             end
-                            return Remotes.CommF_:InvokeServer("GetFruits")
+                            return res
                         end)
                         if not okStock or type(shopFruits) ~= "table" then
                             return false
                         end
 
                         for rank, wantName in ipairs(targetFruits) do
-                            if rank >= curFruitRank then
-                                break
-                            end
-                            for _, shopEntry in pairs(shopFruits) do
-                                if type(shopEntry) == "table" and shopEntry.Name and shopEntry.OnSale == true then
-                                    if DoesFruitMatch(wantName, shopEntry.Name) then
-                                        local price = tonumber(shopEntry.Price) or tonumber(shopEntry.Value) or 0
-                                        local nowSec = os.time()
-                                        local cdKey = tostring(shopEntry.Name) .. (isMirageStock and "_M" or "_N")
-                                        if currentBeli >= price and (fruitAttemptCooldown[cdKey] or 0) <= nowSec then
-                                            fruitAttemptCooldown[cdKey] = nowSec + 45
-                                            local okBuy, buyRes = pcall(function()
-                                                return Remotes.CommF_:InvokeServer("PurchaseRawFruit", shopEntry.Name, isMirageStock and true or false)
-                                            end)
-                                            task.wait(0.35)
-                                            pcall(RefreshPlayerData)
-                                            local afterFruit = tostring((dfObj and dfObj.Value) or (ScriptStorage.PlayerData and ScriptStorage.PlayerData.DevilFruit) or "")
-                                            local buyStr = type(buyRes) == "string" and string.lower(buyRes) or ""
-                                            local verifiedSuccess = okBuy and (
-                                                buyRes == 1
-                                                or buyRes == true
-                                                or string.find(buyStr, "success", 1, true)
-                                                or string.find(buyStr, "bought", 1, true)
-                                                or (afterFruit ~= "" and afterFruit ~= currentFruit and DoesFruitMatch(wantName, afterFruit))
+                            for entryKey, shopEntry in pairs(shopFruits) do
+                                if type(shopEntry) == "table" then
+                                    local entryName = shopEntry.Name or shopEntry.Fruit or (type(entryKey) == "string" and entryKey or nil)
+                                    local isOnSale = (
+                                        shopEntry.OnSale == true
+                                        or shopEntry.OnSale == 1
+                                        or shopEntry.InStock == true
+                                        or (type(shopEntry.Stock) == "number" and shopEntry.Stock > 0)
+                                    )
+                                    if entryName and isOnSale and DoesFruitMatch(wantName, entryName) then
+                                        if rank >= curFruitRank then
+                                            NotifySniperOnce(
+                                                "skip_rank_" .. tostring(entryName),
+                                                600,
+                                                "Sniper Fruit",
+                                                "Bỏ qua " .. tostring(entryName) .. " vì bạn đang dùng " .. tostring(currentFruit) .. " (ưu tiên cao hơn/bằng)"
                                             )
-                                            if verifiedSuccess then
+                                            break
+                                        end
+                                        local price = tonumber(shopEntry.Price) or tonumber(shopEntry.Value) or 0
+                                        if currentBeli < price then
+                                            NotifySniperOnce(
+                                                "no_beli_" .. tostring(entryName),
+                                                300,
+                                                "Sniper Fruit",
+                                                "Đang bán " .. tostring(entryName) .. " ($" .. tostring(price) .. ") nhưng thiếu Beli!"
+                                            )
+                                            break
+                                        end
+                                        local nowSec = os.time()
+                                        local cdKey = tostring(entryName) .. (isMirageStock and "_M" or "_N")
+                                        if (fruitAttemptCooldown[cdKey] or 0) <= nowSec then
+                                            local boughtOk, buyRes, _ = InvokePurchaseFruit(entryName, isMirageStock)
+                                            local buyStr = type(buyRes) == "string" and string.lower(buyRes) or ""
+                                            if not boughtOk and (string.find(buyStr, "far", 1, true) or string.find(buyStr, "near", 1, true) or string.find(buyStr, "distance", 1, true) or string.find(buyStr, "npc", 1, true)) then
+                                                if TryMoveNearDealer(isMirageStock) then
+                                                    boughtOk, buyRes, _ = InvokePurchaseFruit(entryName, isMirageStock)
+                                                    buyStr = type(buyRes) == "string" and string.lower(buyRes) or ""
+                                                end
+                                            end
+                                            if boughtOk then
+                                                fruitAttemptCooldown[cdKey] = nowSec + 45
                                                 local shopTag = isMirageStock and "Shop Mirage" or "Shop Thường 4h"
-                                                alert("Sniper Fruit", "Đã mua thành công: " .. tostring(shopEntry.Name) .. " (" .. shopTag .. ")")
+                                                alert("Sniper Fruit", "Đã mua thành công: " .. tostring(entryName) .. " (" .. shopTag .. ")")
                                                 Report(
-                                                    "Cửa Hàng Trái (" .. shopTag .. "): Mua thành công " .. tostring(shopEntry.Name) .. " giá $" .. tostring(price),
+                                                    "Cửa Hàng Trái (" .. shopTag .. "): Mua thành công " .. tostring(entryName) .. " giá $" .. tostring(price),
                                                     "SNIPER TRÁI"
                                                 )
                                                 return true
+                                            else
+                                                local isCombatErr = string.find(buyStr, "combat", 1, true) ~= nil
+                                                fruitAttemptCooldown[cdKey] = nowSec + (isCombatErr and 5 or 20)
+                                                NotifySniperOnce(
+                                                    "fail_" .. tostring(entryName),
+                                                    60,
+                                                    "Sniper Fruit",
+                                                    "Thấy " .. tostring(entryName) .. " đang bán nhưng chưa mua được (" .. tostring(buyRes) .. "), đang thử lại..."
+                                                )
                                             end
                                         end
                                     end
@@ -974,6 +1100,9 @@ function sigmahub()
                         TryBuyFromStock(true)
                     end
                 end)
+                if not okLoop and errLoop then
+                    NotifySniperOnce("loop_err", 120, "Sniper Fruit Lỗi", tostring(errLoop))
+                end
             end
         end
     end)
