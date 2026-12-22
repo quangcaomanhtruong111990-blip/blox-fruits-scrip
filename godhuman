@@ -2028,7 +2028,7 @@ function sigmahub()
             DebugLog("remote fired", ...)
             local actionName, extraArg = ...
             if string.find(tostring(actionName), "Buy") == 1 and not extraArg then
-                if not (typeof(IsInActiveRaid) == "function" and IsInActiveRaid()) then
+                if tostring(actionName) ~= "BuySharkmanKarate" and not (typeof(IsInActiveRaid) == "function" and IsInActiveRaid()) then
                     local meleeName = string.gsub(tostring(actionName), "Buy", "")
                     local npcName = BindedMeleeNPCNames and BindedMeleeNPCNames[meleeName]
                     if npcName and typeof(FlyToMeleeNpc) == "function" then
@@ -3211,12 +3211,13 @@ function sigmahub()
                 or npcName == "Sabi"
                 or npcName == "Martial Arts Master"
                 or npcName == "Phoeyu, the Reformed"
-                or npcName == "Sharkman Teacher"
             then
                 if npcName == "Sabi" then
                     return Vector3.new(-4979.9091796875, 371.34295654296875, -3205.458251953125), true
                 end
                 return findLocationPos({ "Castle on the Sea" }) or Vector3.new(-5036, 315, -3179), false
+            elseif npcName == "Sharkman Teacher" then
+                return nil, false
             elseif npcName == "Previous Hero" then
                 return Vector3.new(-10371.6211, 331.301849, -10131.6211), true
             elseif npcName == "Uzoth" then
@@ -3230,6 +3231,9 @@ function sigmahub()
     local IsPosInUnderwaterCity
     local IsPlayerInUnderwaterCity
     function FlyToMeleeNpc(npcName, taskTitle)
+        if npcName == "Sharkman Teacher" and SeaIndex == 3 then
+            return true
+        end
         local startAt = os.clock()
         local arrivedAnchorAt = nil
         local arrivedReplicatedAt = nil
@@ -4878,7 +4882,7 @@ function sigmahub()
             end
             if not isStuck then
                 local needVerticalClimb = inRaidNow and (targetCFrame.Position.Y - hrp.Position.Y) > 4
-                local repathThreshold = (travelDist <= 45) and 6 or 12
+                local repathThreshold = inRaidNow and 1.5 or ((travelDist <= 45) and 6 or 12)
                 if not needVerticalClimb and (_lastTweenPos - targetCFrame.Position).Magnitude < repathThreshold then
                     return
                 end
@@ -4916,11 +4920,11 @@ function sigmahub()
         local configuredSpeed = tonumber(overrideSpeed)
             or tonumber(currentSettings and currentSettings["Tween Speed"])
             or 110
-        configuredSpeed = math.clamp(configuredSpeed, inRaidNow and 130 or 40, 165)
+        configuredSpeed = math.clamp(configuredSpeed, inRaidNow and 145 or 40, 165)
         if ScriptStorage and (ScriptStorage._rollbackSlowUntil or 0) > now then
             configuredSpeed = math.min(configuredSpeed, 85)
         end
-        local travelSpeed = (travelDist < 18 and math.min(inRaidNow and 115 or 80, configuredSpeed) or configuredSpeed)
+        local travelSpeed = (travelDist < 18 and math.min(inRaidNow and 135 or 80, configuredSpeed) or configuredSpeed)
         local duration = math.max(travelDist / travelSpeed, 0.05)
 
         TweenInstance = Services.TweenService:Create(
@@ -5460,23 +5464,25 @@ function sigmahub()
                         ScriptStorage._raidHealLift = false
                     end
                     local hoverY = isRaidCombat
-                        and (ScriptStorage._raidHealLift and 115 or (isBossTarget and 48 or 45))
+                        and (ScriptStorage._raidHealLift and 115 or (isBossTarget and 46 or 44))
                         or (MonResult.Name == "Cursed Skeleton" and 14)
                         or (MonResult.Name == "Don Swan" and 18)
                         or (isBossTarget and 17)
                         or (((ScriptStorage.PlayerData and ScriptStorage.PlayerData.Level) or 1) < 50 and 26 or 22)
-                    local circleRad = isRaidCombat and 4 or (isBossTarget and 10 or 14)
+                    local circleRad = isRaidCombat and (isBossTarget and 20 or 18) or (isBossTarget and 10 or 14)
                     local flyTarget
                     if isRaidCombat then
                         local safeRaidY = math.max(monRoot.Position.Y + hoverY, ScriptStorage._raidHealLift and 120 or 44)
+                        local raidAngle = math.rad((os.clock() * 220) % 360)
+                        local orbitX = monRoot.Position.X + math.cos(raidAngle) * circleRad
+                        local orbitZ = monRoot.Position.Z + math.sin(raidAngle) * circleRad
                         if ScriptStorage._raidHealLift then
-                            flyTarget = CFrame.new(monRoot.Position.X, safeRaidY, monRoot.Position.Z)
-                            SetTask("SubTask", "Auto Raid | Máu thấp -> Bay cao hồi máu")
+                            flyTarget = CFrame.new(orbitX, safeRaidY, orbitZ)
+                            SetTask("SubTask", "Auto Raid | Máu thấp -> Bay vòng trên cao hồi máu")
                         else
-                            local circlePos = CaculateCircreDirection(monRoot.CFrame, circleRad)
-                            flyTarget = (CaculateDistance(monRoot.Position) > 70)
-                                and CFrame.new(monRoot.Position.X, safeRaidY + 4, monRoot.Position.Z)
-                                or CFrame.new(circlePos.Position.X, safeRaidY, circlePos.Position.Z)
+                            flyTarget = (CaculateDistance(monRoot.Position) > 75)
+                                and CFrame.new(orbitX, safeRaidY + 4, orbitZ)
+                                or CFrame.new(orbitX, safeRaidY, orbitZ)
                         end
                     else
                         flyTarget = (CaculateDistance(monRoot.Position) > 70)
@@ -9778,9 +9784,11 @@ function sigmahub()
                     if missingCurrency then
                         CanPurchase[meleeName] = false
                     else
-                        if meleeName == "Sharkman Karate" and typeof(FlyToMeleeNpc) == "function" and (SeaIndex == 2 or SeaIndex == 3) then
-                            FlyToMeleeNpc("Sharkman Teacher", "Melee | Đi tới NPC Sharkman Teacher nhận Sharkman Karate")
-                            Data.Buy()
+                        if meleeName == "Sharkman Karate" then
+                            pcall(function()
+                                Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuySharkmanKarate", true)
+                                Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuySharkmanKarate")
+                            end)
                             task.wait(0.45)
                             ReconcileMeleeCache()
                             toolNow = GetMeleeTool(meleeName)
@@ -9942,15 +9950,15 @@ function sigmahub()
                     end
                 end
             end
-            if meleeName == "Sharkman Karate" and typeof(FlyToMeleeNpc) == "function" and (SeaIndex == 2 or SeaIndex == 3) then
-                local reachedNpc = FlyToMeleeNpc("Sharkman Teacher", "Melee | Đi tới NPC Sharkman Teacher mua Sharkman Karate")
-                if not reachedNpc then
-                    ScriptStorage._meleeBuyCooldown[meleeName] = os.time() + 10
-                    return
-                end
-            end
             SetTask("SubTask", "Melee | Đang mua " .. meleeName)
-            Data.Buy()
+            if meleeName == "Sharkman Karate" then
+                pcall(function()
+                    Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuySharkmanKarate", true)
+                    Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuySharkmanKarate")
+                end)
+            else
+                Data.Buy()
+            end
             task.wait(0.5)
             ReconcileMeleeCache()
             FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call("Melee")
@@ -12743,15 +12751,7 @@ function sigmahub()
             if SeaIndex ~= 2 then
                 return
             end
-            local reached = true
-            if typeof(FlyToMeleeNpc) == "function" then
-                reached = FlyToMeleeNpc("Sharkman Teacher", "Melee | Đi tới NPC Sharkman Teacher giao Water Key")
-            end
-            if not reached then
-                ScriptStorage._waterKeyRetryAt = os.time() + 10
-                return
-            end
-            local equipDeadline = os.clock() + 2.5
+            local equipDeadline = os.clock() + 2.0
             while os.clock() < equipDeadline do
                 local char = LocalPlayer and LocalPlayer.Character
                 if char and char:FindFirstChild("Water Key") then
@@ -12763,11 +12763,30 @@ function sigmahub()
             local okCheck, checkRes = pcall(function()
                 return Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuySharkmanKarate", true)
             end)
-            task.wait(0.25)
+            task.wait(0.2)
             pcall(function()
                 Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuySharkmanKarate")
             end)
-            task.wait(0.45)
+            task.wait(0.35)
+            local stillHasKeyFirst = (LocalPlayer:FindFirstChild("Backpack") and LocalPlayer.Backpack:FindFirstChild("Water Key") ~= nil)
+                or (LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Water Key") ~= nil)
+            if stillHasKeyFirst and typeof(FlyToMeleeNpc) == "function" then
+                local reached = FlyToMeleeNpc("Sharkman Teacher", "Melee | Đi tới NPC Sharkman Teacher giao Water Key")
+                if not reached then
+                    ScriptStorage._waterKeyRetryAt = os.time() + 10
+                    return
+                end
+                FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call("Water Key")
+                task.wait(0.2)
+                okCheck, checkRes = pcall(function()
+                    return Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuySharkmanKarate", true)
+                end)
+                task.wait(0.25)
+                pcall(function()
+                    Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuySharkmanKarate")
+                end)
+                task.wait(0.45)
+            end
             pcall(RefreshInventory)
             pcall(ReconcileMeleeCache)
             local stillHasKey = (ScriptStorage.Tools and ScriptStorage.Tools["Water Key"] ~= nil)
