@@ -943,8 +943,8 @@ function sigmahub()
                     local dataFolder = LocalPlayer and LocalPlayer:FindFirstChild("Data")
                     local dfObj = dataFolder and dataFolder:FindFirstChild("DevilFruit")
                     local beliObj = dataFolder and dataFolder:FindFirstChild("Beli")
-                    local currentFruit = tostring((dfObj and dfObj.Value) or (ScriptStorage.PlayerData and ScriptStorage.PlayerData.DevilFruit) or "")
-                    local currentBeli = tonumber((beliObj and beliObj.Value) or (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Beli)) or 0
+                    local currentFruit = tostring((dfObj and dfObj.Value) or (ScriptStorage and ScriptStorage.PlayerData and ScriptStorage.PlayerData.DevilFruit) or "")
+                    local currentBeli = tonumber((beliObj and beliObj.Value) or (ScriptStorage and ScriptStorage.PlayerData and ScriptStorage.PlayerData.Beli)) or 0
 
                     local curFruitRank = math.huge
                     if currentFruit ~= "" then
@@ -974,8 +974,8 @@ function sigmahub()
                             lastRes = buyRes
                             task.wait(0.45)
                             pcall(RefreshPlayerData)
-                            local afterFruit = tostring((dfObj and dfObj.Value) or (ScriptStorage.PlayerData and ScriptStorage.PlayerData.DevilFruit) or "")
-                            local afterBeli = tonumber((beliObj and beliObj.Value) or (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Beli)) or currentBeli
+                            local afterFruit = tostring((dfObj and dfObj.Value) or (ScriptStorage and ScriptStorage.PlayerData and ScriptStorage.PlayerData.DevilFruit) or "")
+                            local afterBeli = tonumber((beliObj and beliObj.Value) or (ScriptStorage and ScriptStorage.PlayerData and ScriptStorage.PlayerData.Beli)) or currentBeli
                             local buyStr = type(buyRes) == "string" and string.lower(buyRes) or ""
                             local verified = okBuy and (
                                 buyRes == 0
@@ -8843,7 +8843,7 @@ function sigmahub()
                 end
             end
 
-            if playerLevel >= 700 and next(backpack) ~= nil then
+            if not prioritizeGh and playerLevel >= 700 and next(backpack) ~= nil then
                 local currentSettings = getgenv().SettingFarm or farmSettings
                 local getItems = currentSettings and currentSettings["Get Items"]
                 local wantRengoku = not (
@@ -10920,7 +10920,7 @@ function sigmahub()
                 end
             end
         end
-        if SeaIndex == 2 and (ScriptStorage.PlayerData.Level or 0) >= 700 then
+        if not prioritizeGh and SeaIndex == 2 and (ScriptStorage.PlayerData.Level or 0) >= 700 then
             local curSettings = getgenv().SettingFarm or farmSettings
             local getItems = curSettings and curSettings["Get Items"]
             local wantRengoku = not (
@@ -12909,7 +12909,7 @@ function sigmahub()
             )
             local hopSetHk = currentSettingsHk and currentSettingsHk["Setting Hop"]
             local hopFindBossHk = not (hopSetHk and hopSetHk["Hop Find Boss"] == false)
-            if wantRengokuHk and (ScriptStorage.PlayerData.Level or 0) >= 700 then
+            if not prioritizeGh and wantRengokuHk and (ScriptStorage.PlayerData.Level or 0) >= 700 then
                 if not ScriptStorage.Backpack or next(ScriptStorage.Backpack) == nil then
                     pcall(RefreshInventory)
                 end
@@ -12940,6 +12940,8 @@ function sigmahub()
                             and (inst:GetAttribute("FailureCount") or 0) < 3
                     end
                     if SeaIndex == 2 and hopFindBossHk then
+                        local _, sea2FarmReason = typeof(IsFarmingMaterialOrItemInSea) == "function" and IsFarmingMaterialOrItemInSea(2)
+                        local farmingOtherSea2 = (sea2FarmReason ~= nil and sea2FarmReason ~= "Hidden Key")
                         local iceAlive = IsBossAliveHk("Awakened Ice Admiral")
                         local needTideKeeper = not (ScriptStorage.Melees and ScriptStorage.Melees["Sharkman Karate"])
                             and not (GetMeleeTool and GetMeleeTool("Sharkman Karate"))
@@ -12961,7 +12963,7 @@ function sigmahub()
                             ))
                         local hasSpecialBoss = typeof(HasSea2LiveSpecialBossOpportunity) == "function"
                             and HasSea2LiveSpecialBossOpportunity()
-                        if not iceAlive and not tideWait and not swanWait and not hasSpecialItemHold and not hasSpecialBoss then
+                        if not farmingOtherSea2 and not iceAlive and not tideWait and not swanWait and not hasSpecialItemHold and not hasSpecialBoss then
                             if typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop() then
                                 FunctionsHandler.UtillyItemsActivitation:Set("CurrentProgressLevel", "HopIceAdmiral")
                                 return "HopIceAdmiral"
@@ -12972,7 +12974,7 @@ function sigmahub()
                                 end
                             end
                         end
-                    elseif SeaIndex == 3 and hopFindBossHk and (os.time() - (LastTravel or 0)) > 15 then
+                    elseif SeaIndex == 3 and hopFindBossHk and (typeof(IsGodhumanAndMaxLevelReady) == "function" and IsGodhumanAndMaxLevelReady()) and (os.time() - (LastTravel or 0)) > 15 then
                         local inPirateRaid = typeof(IsPirateRaidActiveForCdk) == "function" and IsPirateRaidActiveForCdk()
                         local farmingSea3 = typeof(IsFarmingMaterialOrItemInSea) == "function" and IsFarmingMaterialOrItemInSea(3)
                         local hasSea3RareItem = (typeof(CheckLegendaryItems) == "function" and CheckLegendaryItems())
