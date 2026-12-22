@@ -7995,6 +7995,49 @@ function sigmahub()
                 myPos = myHrp.Position
             end
 
+            local function HasActiveLightningEffect(inst)
+                if not inst then
+                    return false
+                end
+                local checks = { inst }
+                for _, d in ipairs(inst:GetDescendants()) do
+                    table.insert(checks, d)
+                end
+                for _, d in ipairs(checks) do
+                    if (d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("PointLight") or d:IsA("SurfaceLight") or d:IsA("SpotLight") or d:IsA("Sparkles")) and d.Enabled then
+                        return true
+                    elseif d:IsA("Sound") and d.IsPlaying then
+                        local sn = string.lower(tostring(d.Name or ""))
+                        if string.find(sn, "thunder", 1, true) or string.find(sn, "lightning", 1, true) or string.find(sn, "storm", 1, true) then
+                            return true
+                        end
+                    end
+                end
+                return false
+            end
+
+            local function IsDarkOrStormNamedCloud(inst)
+                if not inst then
+                    return false
+                end
+                local low = string.lower(tostring(inst.Name or ""))
+                if string.find(low, "storm", 1, true)
+                    or string.find(low, "dark", 1, true)
+                    or string.find(low, "lightning", 1, true)
+                    or string.find(low, "thunder", 1, true)
+                    or string.find(low, "charge", 1, true)
+                then
+                    return true
+                end
+                if inst:IsA("BasePart") and inst.Transparency < 0.95 then
+                    local c = inst.Color
+                    if ((c.R + c.G + c.B) / 3) < 0.58 then
+                        return true
+                    end
+                end
+                return false
+            end
+
             local candidates = {}
             local seen = {}
             local function addCandidate(obj, prio)
@@ -8002,16 +8045,20 @@ function sigmahub()
                     return
                 end
                 if obj:IsA("BasePart") or obj:IsA("Model") then
+                    if obj:IsA("BasePart") and obj.Transparency >= 0.99 and not HasActiveLightningEffect(obj) then
+                        return
+                    end
                     local okP, cf = pcall(function()
                         return obj:IsA("BasePart") and obj.CFrame or obj:GetPivot()
                     end)
-                    if okP and cf and cf.Position.Magnitude > 10 then
+                    if okP and cf and cf.Position.Magnitude > 10 and cf.Position.Y > 80 then
                         seen[obj] = true
+                        local lockedBonus = (ScriptStorage._lockedStormCloud == obj) and -50 or 0
                         table.insert(candidates, {
                             obj = obj,
                             cf = cf,
                             prio = prio or 10,
-                            dist = (cf.Position - myPos).Magnitude,
+                            dist = math.max(0, (cf.Position - myPos).Magnitude + lockedBonus),
                         })
                     end
                 end
@@ -8030,7 +8077,7 @@ function sigmahub()
                         for _, upval in pairs(getUpvalsFn(mod.RemoteEvents.Charge)) do
                             if type(upval) == "table" then
                                 for inst, isActive in pairs(upval) do
-                                    if typeof(inst) == "Instance" and inst:IsA("BasePart") and inst.Parent and isActive == true then
+                                    if typeof(inst) == "Instance" and (inst:IsA("BasePart") or inst:IsA("Model")) and inst.Parent and isActive == true then
                                         addCandidate(inst, 1)
                                     end
                                 end
@@ -8040,16 +8087,34 @@ function sigmahub()
                 end
             end)
 
-            -- 2. Nguồn chính thức từ workspace.CloudPieces (ưu tiên đám mây có hiệu ứng tia sét / ParticleEmitter)
+            -- 2. Nguồn chính thức từ workspace.CloudPieces (CHỈ lấy mây đang tích sét/mây đen, bỏ qua mây trắng thường để tránh bay lên xuống vô ích)
             local cloudPieces = Services.Workspace:FindFirstChild("CloudPieces")
             if cloudPieces then
-                for _, child in ipairs(cloudPieces:GetDescendants()) do
+                for _, child in ipairs(cloudPieces:GetChildren()) do
                     if child:IsA("BasePart") or child:IsA("Model") then
-                        local hasLightningFx = child:FindFirstChildOfClass("ParticleEmitter")
-                            or child:FindFirstChildOfClass("PointLight")
-                            or child:FindFirstChildOfClass("Beam")
-                            or child:FindFirstChild("Lightning", true)
-                        addCandidate(child, hasLightningFx and 2 or 3)
+                        local activeFx = HasActiveLightningEffect(child)
+                        local darkStorm = IsDarkOrStormNamedCloud(child)
+                        if activeFx or darkStorm then
+                            local targetInst = child
+                            if child:IsA("Model") then
+                                local bestPart = child.PrimaryPart or child:FindFirstChildWhichIsA("BasePart")
+                                if bestPart then
+                                    targetInst = bestPart
+                                end
+                            end
+                            addCandidate(targetInst, activeFx and 2 or 3)
+                        end
+                    end
+                end
+                if #candidates == 0 then
+                    for _, desc in ipairs(cloudPieces:GetDescendants()) do
+                        if desc:IsA("BasePart") then
+                            local activeFx = HasActiveLightningEffect(desc)
+                            local darkStorm = IsDarkOrStormNamedCloud(desc)
+                            if activeFx or darkStorm then
+                                addCandidate(desc, activeFx and 2 or 3)
+                            end
+                        end
                     end
                 end
             end
@@ -8061,6 +8126,7 @@ function sigmahub()
                     end
                     return a.dist < b.dist
                 end)
+                ScriptStorage._lockedStormCloud = candidates[1].obj
                 return candidates[1].obj, candidates[1].cf, false
             end
 
@@ -8080,6 +8146,7 @@ function sigmahub()
                         local hum = entity:FindFirstChildOfClass("Humanoid")
                         local root = entity:FindFirstChild("HumanoidRootPart") or entity.PrimaryPart
                         if (not hum or hum.Health > 0) and root then
+                            ScriptStorage._lockedStormCloud = entity
                             return entity, root.CFrame, true
                         end
                     end
@@ -8116,7 +8183,7 @@ function sigmahub()
                                 local okP, cf = pcall(function()
                                     return desc:IsA("BasePart") and desc.CFrame or desc:GetPivot()
                                 end)
-                                if okP and cf and (cf.Position - skyCenter).Magnitude < 7000 and cf.Position.Y > 40 then
+                                if okP and cf and (cf.Position - skyCenter).Magnitude < 7000 and cf.Position.Y > 80 then
                                     local dist = CaculateDistance(cf)
                                     if dist < bestScore then
                                         bestScore = dist
@@ -8129,6 +8196,7 @@ function sigmahub()
                     end
                 end
             end
+            ScriptStorage._lockedStormCloud = bestCloud
             return bestCloud, bestCf, false
         end
 
@@ -8234,32 +8302,50 @@ function sigmahub()
         end
 
         -- Bước 3: Bay tới Đám Mây Đen (BonusMoments / workspace.CloudPieces) -> Chọn Võ -> Đấm M1 lấy Tia Sét Lôi
-        local skyModel = Services.Workspace:FindFirstChild("Map") and Services.Workspace.Map:FindFirstChild("Sky")
-        local skyWaitPos = Vector3.new(-4450, 1000, -500)
-        if skyModel then
-            local okP, piv = pcall(function()
-                return skyModel:GetPivot()
-            end)
-            if okP and piv and piv.Position.Y < 1500 then
-                skyWaitPos = piv.Position + Vector3.new(0, 350, 0)
+        local function KeepCloudAirHover(targetHoldCf)
+            ScriptStorage._lastTweenActiveAt = os.clock()
+            local myChar = LocalPlayer and LocalPlayer.Character
+            local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
+            local myHead = myChar and myChar:FindFirstChild("Head")
+            if myHead then
+                local bv = myHead:FindFirstChild("eltrul")
+                if not bv then
+                    bv = Instance.new("BodyVelocity")
+                    bv.Name = "eltrul"
+                    bv.Parent = myHead
+                end
+                bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+                bv.Velocity = Vector3.zero
+            end
+            if myHrp then
+                pcall(function()
+                    myHrp.AssemblyLinearVelocity = Vector3.zero
+                    myHrp.AssemblyAngularVelocity = Vector3.zero
+                    if targetHoldCf then
+                        myHrp.CFrame = targetHoldCf
+                    end
+                end)
             end
         end
+
+        local skyWaitPos = Vector3.new(-4607.82275, 950, -1667.55688)
         if CaculateDistance(skyWaitPos) > 2500 and typeof(RequestEntrance) == "function" then
             pcall(RequestEntrance, skyWaitPos)
             task.wait(0.35)
         end
         local patrolPoints = {
-            skyWaitPos,
             Vector3.new(-4607.82275, 950, -1667.55688),
             Vector3.new(-4800, 950, -1800),
-            Vector3.new(-4950, 850, -2400),
-            Vector3.new(-4450, 1000, -500),
+            Vector3.new(-4950, 950, -2300),
+            Vector3.new(-4450, 950, -1100),
         }
         ScriptStorage._madScientistPatrolIdx = ScriptStorage._madScientistPatrolIdx or 1
+        ScriptStorage._lockedStormCloud = nil
         local searchStart = os.clock()
         local lastCloudSeenAt = os.clock()
         local lastStateCheck = 0
         while getgenv().AutoKaitun and not _G.Stop do
+            KeepCloudAirHover(nil)
             if os.clock() - lastStateCheck >= 1.2 then
                 lastStateCheck = os.clock()
                 pcall(RefreshInventory)
@@ -8274,16 +8360,18 @@ function sigmahub()
                 return
             end
 
-            -- Nhặt vật phẩm Tia Sét Lôi nếu rơi xung quanh
+            -- Nhặt vật phẩm Tia Sét Lôi nếu rơi xung quanh (tránh nhầm với đám mây)
+            local pickedUpBolt = false
             local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
             if hrp then
                 for _, itemObj in ipairs(workspace:GetChildren()) do
-                    if (itemObj:IsA("BasePart") or itemObj:IsA("Model") or itemObj:IsA("Tool")) and matchesBolt(itemObj.Name) then
+                    if (itemObj:IsA("Tool") or itemObj:IsA("BasePart") or itemObj:IsA("Model")) and matchesBolt(itemObj.Name) then
                         local okP, icf = pcall(function()
                             return itemObj:IsA("BasePart") and itemObj.CFrame or itemObj:GetPivot()
                         end)
-                        if okP and icf then
+                        if okP and icf and icf.Position.Y > 80 then
                             TweenController.Create(icf, true)
+                            pickedUpBolt = true
                             if typeof(firetouchinterest) == "function" then
                                 local touchPart = itemObj:IsA("BasePart") and itemObj or itemObj:FindFirstChildWhichIsA("BasePart")
                                 if touchPart then
@@ -8291,121 +8379,115 @@ function sigmahub()
                                     pcall(firetouchinterest, hrp, touchPart, 1)
                                 end
                             end
+                            break
                         end
                     end
                 end
             end
 
-            local cloudObj, cloudCf, isEnemy = FindDarkStormCloud()
-            if cloudObj and cloudCf then
-                lastCloudSeenAt = os.clock()
-                SetTask("MainTask", "Mad Scientist | Bay đánh Đám Mây Đen lấy Tia Sét Lôi")
-                local meleeTool = EquipMeleeForCloud()
-                local punchPos = cloudCf.Position + Vector3.new(0, 3, 0)
-                if CaculateDistance(punchPos) > 12 then
-                    TweenController.Create(CFrame.new(punchPos), true)
-                else
-                    TweenController.Reset()
-                    local myChar = LocalPlayer and LocalPlayer.Character
-                    local myHead = myChar and myChar:FindFirstChild("Head")
-                    hrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
-                    if myHead then
-                        local bv = myHead:FindFirstChild("eltrul")
-                        if not bv then
-                            bv = Instance.new("BodyVelocity")
-                            bv.Name = "eltrul"
-                            bv.Parent = myHead
-                        end
-                        bv.MaxForce = Vector3.new(0, 1e9, 0)
-                        bv.Velocity = Vector3.zero
+            if not pickedUpBolt then
+                local cloudObj, cloudCf, isEnemy = FindDarkStormCloud()
+                if cloudObj and cloudCf then
+                    lastCloudSeenAt = os.clock()
+                    SetTask("MainTask", "Mad Scientist | Bay đánh Đám Mây Đen lấy Tia Sét Lôi")
+                    local meleeTool = EquipMeleeForCloud()
+                    local hoverOffsetY = 4
+                    if cloudObj:IsA("BasePart") then
+                        hoverOffsetY = math.clamp((cloudObj.Size.Y * 0.5) + 2.5, 3, 7)
                     end
-                    if hrp then
-                        pcall(function()
-                            hrp.AssemblyLinearVelocity = Vector3.zero
-                            hrp.AssemblyAngularVelocity = Vector3.zero
-                            hrp.CFrame = CFrame.lookAt(punchPos, cloudCf.Position)
-                        end)
-                    end
-                end
+                    local punchPos = cloudCf.Position + Vector3.new(0, hoverOffsetY, 0)
+                    local horizLook = Vector3.new(cloudCf.Position.X, punchPos.Y, cloudCf.Position.Z)
+                    local uprightHoldCf = ((horizLook - punchPos).Magnitude > 0.3)
+                        and CFrame.lookAt(punchPos, horizLook)
+                        or CFrame.new(punchPos)
 
-                hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-                if hrp and CaculateDistance(cloudCf) <= 22 then
-                    pcall(function()
-                        hrp.CFrame = CFrame.lookAt(hrp.Position, cloudCf.Position)
-                    end)
-                    meleeTool = EquipMeleeForCloud()
-                    for _, desc in ipairs(cloudObj:IsA("BasePart") and { cloudObj } or cloudObj:GetDescendants()) do
-                        if desc:IsA("ProximityPrompt") then
-                            pcall(fireproximityprompt, desc, math.huge)
-                        elseif desc:IsA("ClickDetector") then
-                            pcall(fireclickdetector, desc)
-                        elseif desc:IsA("BasePart") and typeof(firetouchinterest) == "function" then
-                            pcall(firetouchinterest, hrp, desc, 0)
-                            pcall(firetouchinterest, hrp, desc, 1)
-                        end
-                    end
-
-                    -- Đấm tay (M1) trực tiếp bằng võ đang cầm (tránh click trúng UI giữa màn hình)
-                    if meleeTool and meleeTool:IsA("Tool") then
-                        pcall(function()
-                            meleeTool:Activate()
-                        end)
-                    end
-                    pcall(function()
-                        Services.VirtualUser:CaptureController()
-                        Services.VirtualUser:ClickButton1(Vector2.new())
-                    end)
-                    pcall(function()
-                        local vim = game:GetService("VirtualInputManager")
-                        vim:SendMouseButtonEvent(0, 0, 0, true, game, 1)
-                        task.wait(0.04)
-                        vim:SendMouseButtonEvent(0, 0, 0, false, game, 1)
-                    end)
-
-                    -- Gửi hit melee bổ sung nếu mây là Enemy có Humanoid hoặc BasePart
-                    if isEnemy and cloudObj:FindFirstChildOfClass("Humanoid") then
-                        pcall(function()
-                            AttackModule:Attack(cloudObj)
-                        end)
+                    if CaculateDistance(punchPos) > 10 then
+                        TweenController.Create(uprightHoldCf, true)
                     else
-                        local targetPart = cloudObj:IsA("BasePart") and cloudObj
-                            or cloudObj:FindFirstChild("HumanoidRootPart")
-                            or cloudObj.PrimaryPart
-                            or cloudObj:FindFirstChildWhichIsA("BasePart")
-                        if targetPart and attackRemote and hitRemote then
+                        if TweenInstance then
                             pcall(function()
-                                attackRemote:FireServer(0)
-                                hitRemote:FireServer(targetPart, { { cloudObj, targetPart } })
+                                TweenInstance:Cancel()
+                            end)
+                            TweenInstance = nil
+                        end
+                        KeepCloudAirHover(uprightHoldCf)
+                    end
+
+                    hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                    if hrp and CaculateDistance(punchPos) <= 14 then
+                        KeepCloudAirHover(uprightHoldCf)
+                        meleeTool = EquipMeleeForCloud()
+                        for _, desc in ipairs(cloudObj:IsA("BasePart") and { cloudObj } or cloudObj:GetDescendants()) do
+                            if desc:IsA("ProximityPrompt") then
+                                pcall(fireproximityprompt, desc, math.huge)
+                            elseif desc:IsA("ClickDetector") then
+                                pcall(fireclickdetector, desc)
+                            elseif desc:IsA("BasePart") and typeof(firetouchinterest) == "function" then
+                                pcall(firetouchinterest, hrp, desc, 0)
+                                pcall(firetouchinterest, hrp, desc, 1)
+                            end
+                        end
+
+                        -- Đấm tay (M1) trực tiếp bằng võ đang cầm (không click góc 0,0 tránh bấm trúng nút menu Roblox)
+                        if meleeTool and meleeTool:IsA("Tool") then
+                            pcall(function()
+                                meleeTool:Activate()
                             end)
                         end
-                    end
+                        pcall(function()
+                            local cam = workspace.CurrentCamera
+                            local vpSize = cam and cam.ViewportSize or Vector2.new(800, 600)
+                            Services.VirtualUser:CaptureController()
+                            Services.VirtualUser:ClickButton1(Vector2.new(vpSize.X * 0.5, vpSize.Y * 0.5))
+                        end)
 
-                    -- Nghỉ ngắn chờ server trả Tia Sét Lôi để tránh đánh nhầm sang đám mây thứ 2
-                    local postHitUntil = os.clock() + 0.75
-                    while os.clock() < postHitUntil and getgenv().AutoKaitun and not _G.Stop do
-                        task.wait(0.15)
-                        pcall(RefreshInventory)
-                        if HasLightningBolt() then
-                            TweenController.Reset()
-                            return
+                        -- Gửi hit melee bổ sung nếu mây là Enemy có Humanoid hoặc BasePart
+                        if isEnemy and cloudObj:FindFirstChildOfClass("Humanoid") then
+                            pcall(function()
+                                AttackModule:Attack(cloudObj)
+                            end)
+                        else
+                            local targetPart = cloudObj:IsA("BasePart") and cloudObj
+                                or cloudObj:FindFirstChild("HumanoidRootPart")
+                                or cloudObj.PrimaryPart
+                                or cloudObj:FindFirstChildWhichIsA("BasePart")
+                            if targetPart and attackRemote and hitRemote then
+                                pcall(function()
+                                    attackRemote:FireServer(0)
+                                    hitRemote:FireServer(targetPart, { { cloudObj, targetPart } })
+                                end)
+                            end
+                        end
+
+                        -- Giữ nguyên độ cao tại mây trong lúc chờ server trả Tia Sét Lôi (không tắt BodyVelocity để khỏi rơi xuống biển)
+                        local postHitUntil = os.clock() + 0.55
+                        while os.clock() < postHitUntil and getgenv().AutoKaitun and not _G.Stop do
+                            KeepCloudAirHover(uprightHoldCf)
+                            task.wait(0.1)
+                            pcall(RefreshInventory)
+                            if HasLightningBolt() then
+                                TweenController.Reset()
+                                return
+                            end
                         end
                     end
-                end
-            else
-                SetTask("MainTask", "Mad Scientist | Đang tìm Đám Mây Đen trên Đảo Trời")
-                local wp = patrolPoints[ScriptStorage._madScientistPatrolIdx]
-                if CaculateDistance(wp) > 80 then
-                    TweenController.Create(CFrame.new(wp), true)
                 else
-                    ScriptStorage._madScientistPatrolIdx = (ScriptStorage._madScientistPatrolIdx % #patrolPoints) + 1
-                end
-                if os.clock() - lastCloudSeenAt > 60 then
-                    TweenController.Reset()
-                    ScriptStorage._madScientistRetryAt = os.time() + 20
-                    return
+                    ScriptStorage._lockedStormCloud = nil
+                    SetTask("MainTask", "Mad Scientist | Đang tìm Đám Mây Đen trên Đảo Trời")
+                    local wp = patrolPoints[ScriptStorage._madScientistPatrolIdx]
+                    if CaculateDistance(wp) <= 55 then
+                        ScriptStorage._madScientistPatrolIdx = (ScriptStorage._madScientistPatrolIdx % #patrolPoints) + 1
+                        wp = patrolPoints[ScriptStorage._madScientistPatrolIdx]
+                    end
+                    TweenController.Create(CFrame.new(wp), true)
+                    if os.clock() - lastCloudSeenAt > 60 then
+                        TweenController.Reset()
+                        ScriptStorage._madScientistRetryAt = os.time() + 20
+                        return
+                    end
                 end
             end
-            task.wait(0.12)
+            task.wait(0.1)
             if os.clock() - searchStart > 120 then
                 TweenController.Reset()
                 ScriptStorage._madScientistRetryAt = os.time() + 20
@@ -8757,6 +8839,42 @@ function sigmahub()
                         or (GetMeleeTool and GetMeleeTool(curTarget) ~= nil)
                     if not hasOwned then
                         return true, curTarget
+                    end
+                end
+            end
+
+            if playerLevel >= 700 and next(backpack) ~= nil then
+                local currentSettings = getgenv().SettingFarm or farmSettings
+                local getItems = currentSettings and currentSettings["Get Items"]
+                local wantRengoku = not (
+                    (Config and Config.Items and Config.Items.Rengoku == false)
+                    or (getItems and (getItems["Rengoku"] == false or getItems["Hidden Key"] == false))
+                )
+                if wantRengoku then
+                    local bp = LocalPlayer and LocalPlayer:FindFirstChild("Backpack")
+                    local char = LocalPlayer and LocalPlayer.Character
+                    local hasRengoku = (backpack.Rengoku ~= nil)
+                        or (bp and bp:FindFirstChild("Rengoku") ~= nil)
+                        or (char and char:FindFirstChild("Rengoku") ~= nil)
+                        or (typeof(CheckItem) == "function" and CheckItem("Rengoku"))
+                    if not hasRengoku then
+                        local hasHiddenKey = (ScriptStorage.Tools and ScriptStorage.Tools["Hidden Key"] ~= nil)
+                            or (bp and bp:FindFirstChild("Hidden Key") ~= nil)
+                            or (char and char:FindFirstChild("Hidden Key") ~= nil)
+                        local wsEnemies = Services.Workspace and Services.Workspace:FindFirstChild("Enemies")
+                        local rsFolder = Services.ReplicatedStorage
+                        local iceBoss = (wsEnemies and wsEnemies:FindFirstChild("Awakened Ice Admiral"))
+                            or (rsFolder and rsFolder:FindFirstChild("Awakened Ice Admiral"))
+                        local iceAdmiralAlive = iceBoss ~= nil
+                            and iceBoss:FindFirstChild("Humanoid") ~= nil
+                            and iceBoss:FindFirstChild("HumanoidRootPart") ~= nil
+                            and iceBoss.Humanoid.Health > 0
+                            and (iceBoss:GetAttribute("FailureCount") or 0) < 3
+                        local hopSet = currentSettings and currentSettings["Setting Hop"]
+                        local hopFindBoss = not (hopSet and hopSet["Hop Find Boss"] == false)
+                        if hasHiddenKey or iceAdmiralAlive or hopFindBoss then
+                            return true, "Hidden Key"
+                        end
                     end
                 end
             end
@@ -10787,6 +10905,7 @@ function sigmahub()
         end
         local prioritizeGh = (typeof(ShouldPrioritizeGodhuman) == "function" and ShouldPrioritizeGodhuman())
         local allowIceAdmiralForDeathStep = false
+        local allowIceAdmiralForRengoku = false
         local allowTideKeeperForSharkman = false
         local allowDonSwanForSea3 = false
         if SeaIndex == 2 and (ScriptStorage.PlayerData.Level or 0) >= 1500 then
@@ -10799,6 +10918,23 @@ function sigmahub()
                 if Storage and Storage.Get and Storage:Get("SwanDefeated") then
                     Storage:Set("SwanDefeated", false)
                 end
+            end
+        end
+        if SeaIndex == 2 and (ScriptStorage.PlayerData.Level or 0) >= 700 then
+            local curSettings = getgenv().SettingFarm or farmSettings
+            local getItems = curSettings and curSettings["Get Items"]
+            local wantRengoku = not (
+                (Config and Config.Items and Config.Items.Rengoku == false)
+                or (getItems and (getItems["Rengoku"] == false or getItems["Hidden Key"] == false))
+            )
+            local bp = LocalPlayer and LocalPlayer:FindFirstChild("Backpack")
+            local char = LocalPlayer and LocalPlayer.Character
+            local hasRengoku = (ScriptStorage.Backpack and ScriptStorage.Backpack.Rengoku ~= nil)
+                or (bp and bp:FindFirstChild("Rengoku") ~= nil)
+                or (char and char:FindFirstChild("Rengoku") ~= nil)
+                or (typeof(CheckItem) == "function" and CheckItem("Rengoku"))
+            if wantRengoku and not hasRengoku and (ScriptStorage.Backpack and next(ScriptStorage.Backpack) ~= nil) then
+                allowIceAdmiralForRengoku = true
             end
         end
         if prioritizeGh and SeaIndex == 2 then
@@ -10862,7 +10998,7 @@ function sigmahub()
             local sameSea = (not bossSea) or (bossSea == SeaIndex)
             local allowedWhileGh = not prioritizeGh
                 or rareBossAllowed[bossName] == true
-                or (bossName == "Awakened Ice Admiral" and allowIceAdmiralForDeathStep)
+                or (bossName == "Awakened Ice Admiral" and (allowIceAdmiralForDeathStep or allowIceAdmiralForRengoku))
                 or (bossName == "Tide Keeper" and allowTideKeeperForSharkman)
                 or (bossName == "Don Swan" and allowDonSwanForSea3)
             local heldForCdk = (bossName == "Cake Queen" and holdCakeQueenForCdk)
@@ -10879,10 +11015,17 @@ function sigmahub()
                     and (bossInstance:GetAttribute("FailureCount") or 0) < 3
                 then
                     local bossDist = CaculateDistance(bossInstance.HumanoidRootPart.CFrame)
-                    local closeEnough = bossDist < (SeaIndex == 2 and 3000 or 5000)
-                        or BossesOrderWL[bossInstance.Name]
-                        or (bossInstance.Name == "Don Swan" and allowDonSwanForSea3)
-                        or (typeof(IsGodhumanAndMaxLevelReady) == "function" and IsGodhumanAndMaxLevelReady())
+                    local closeEnough
+                    if SeaIndex == 3 then
+                        closeEnough = (rareBossAllowed[bossName] == true) or (bossDist <= 1800)
+                    else
+                        closeEnough = bossDist < (SeaIndex == 2 and 3000 or 5000)
+                            or BossesOrderWL[bossInstance.Name]
+                            or (bossInstance.Name == "Don Swan" and allowDonSwanForSea3)
+                            or (bossName == "Awakened Ice Admiral" and allowIceAdmiralForRengoku)
+                            or (bossName == "Tide Keeper" and allowTideKeeperForSharkman)
+                            or (typeof(IsGodhumanAndMaxLevelReady) == "function" and IsGodhumanAndMaxLevelReady())
+                    end
                     if closeEnough then
                         local rank = bossPriorityRank[bossName] or 10
                         if rank < bestRank or (rank == bestRank and bossDist < bestDist) then
@@ -12410,7 +12553,13 @@ function sigmahub()
             SpecialItems = {}
             local excludedBossesList = {}
             canSkipIceAdmiral = true
-            if not ScriptStorage.Backpack.Rengoku then
+            local bpInit = LocalPlayer and LocalPlayer:FindFirstChild("Backpack")
+            local charInit = LocalPlayer and LocalPlayer.Character
+            local hasRengokuInit = (ScriptStorage.Backpack and ScriptStorage.Backpack.Rengoku ~= nil)
+                or (bpInit and bpInit:FindFirstChild("Rengoku") ~= nil)
+                or (charInit and charInit:FindFirstChild("Rengoku") ~= nil)
+                or (typeof(CheckItem) == "function" and CheckItem("Rengoku"))
+            if not hasRengokuInit then
                 table.insert(SpecialItems, "Hidden Key")
                 canSkipIceAdmiral = false
             end
@@ -12601,6 +12750,19 @@ function sigmahub()
             FunctionsHandler.UtillyItemsActivitation:Set("CurrentProgressLevel", "Water Key")
             return "Water Key"
         end
+        local bpCheck = LocalPlayer and LocalPlayer:FindFirstChild("Backpack")
+        local charCheck = LocalPlayer and LocalPlayer.Character
+        local hasRengokuOwnedNow = (ScriptStorage.Backpack and ScriptStorage.Backpack.Rengoku ~= nil)
+            or (bpCheck and bpCheck:FindFirstChild("Rengoku") ~= nil)
+            or (charCheck and charCheck:FindFirstChild("Rengoku") ~= nil)
+            or (typeof(CheckItem) == "function" and CheckItem("Rengoku"))
+        local hiddenKeyToolNow = (ScriptStorage.Tools and ScriptStorage.Tools["Hidden Key"] ~= nil)
+            or (bpCheck and bpCheck:FindFirstChild("Hidden Key") ~= nil)
+            or (charCheck and charCheck:FindFirstChild("Hidden Key") ~= nil)
+        if SeaIndex == 2 and hiddenKeyToolNow and not hasRengokuOwnedNow then
+            FunctionsHandler.UtillyItemsActivitation:Set("CurrentProgressLevel", "Hidden Key")
+            return "Hidden Key"
+        end
         for _, specialItemName in ipairs(SpecialItems) do
             if ScriptStorage.Tools[specialItemName] then
                 if specialItemName == "Water Key" then
@@ -12612,6 +12774,11 @@ function sigmahub()
                     then
                         FunctionsHandler.UtillyItemsActivitation:Set("CurrentProgressLevel", "Water Key")
                         return "Water Key"
+                    end
+                elseif specialItemName == "Hidden Key" then
+                    if SeaIndex == 2 and not hasRengokuOwnedNow then
+                        FunctionsHandler.UtillyItemsActivitation:Set("CurrentProgressLevel", "Hidden Key")
+                        return "Hidden Key"
                     end
                 elseif not prioritizeGh or specialItemName == "Library Key" then
                     FunctionsHandler.UtillyItemsActivitation:Set("CurrentProgressLevel", specialItemName)
@@ -12733,6 +12900,105 @@ function sigmahub()
                 end
             end
         end
+        do
+            local currentSettingsHk = getgenv().SettingFarm or farmSettings
+            local getItemsHk = currentSettingsHk and currentSettingsHk["Get Items"]
+            local wantRengokuHk = not (
+                (Config and Config.Items and Config.Items.Rengoku == false)
+                or (getItemsHk and (getItemsHk["Rengoku"] == false or getItemsHk["Hidden Key"] == false))
+            )
+            local hopSetHk = currentSettingsHk and currentSettingsHk["Setting Hop"]
+            local hopFindBossHk = not (hopSetHk and hopSetHk["Hop Find Boss"] == false)
+            if wantRengokuHk and (ScriptStorage.PlayerData.Level or 0) >= 700 then
+                if not ScriptStorage.Backpack or next(ScriptStorage.Backpack) == nil then
+                    pcall(RefreshInventory)
+                end
+                local backpackReady = ScriptStorage.Backpack and next(ScriptStorage.Backpack) ~= nil
+                local bpHk = LocalPlayer and LocalPlayer:FindFirstChild("Backpack")
+                local charHk = LocalPlayer and LocalPlayer.Character
+                local hasRengokuHk = (ScriptStorage.Backpack and ScriptStorage.Backpack.Rengoku ~= nil)
+                    or (bpHk and bpHk:FindFirstChild("Rengoku") ~= nil)
+                    or (charHk and charHk:FindFirstChild("Rengoku") ~= nil)
+                    or (typeof(CheckItem) == "function" and CheckItem("Rengoku"))
+                local hasHiddenKeyHk = (ScriptStorage.Tools and ScriptStorage.Tools["Hidden Key"] ~= nil)
+                    or (bpHk and bpHk:FindFirstChild("Hidden Key") ~= nil)
+                    or (charHk and charHk:FindFirstChild("Hidden Key") ~= nil)
+                if backpackReady and not hasRengokuHk and not hasHiddenKeyHk then
+                    local wsEnemiesHk = Services.Workspace and Services.Workspace:FindFirstChild("Enemies")
+                    local rsFolderHk = Services.ReplicatedStorage
+                    local nowSecHk = os.time()
+                    local function IsBossAliveHk(bossName)
+                        if ScriptStorage._bossSkipUntil and (ScriptStorage._bossSkipUntil[bossName] or 0) > nowSecHk then
+                            return false
+                        end
+                        local inst = (wsEnemiesHk and wsEnemiesHk:FindFirstChild(bossName))
+                            or (rsFolderHk and rsFolderHk:FindFirstChild(bossName))
+                        return inst ~= nil
+                            and inst:FindFirstChild("Humanoid") ~= nil
+                            and inst:FindFirstChild("HumanoidRootPart") ~= nil
+                            and inst.Humanoid.Health > 0
+                            and (inst:GetAttribute("FailureCount") or 0) < 3
+                    end
+                    if SeaIndex == 2 and hopFindBossHk then
+                        local iceAlive = IsBossAliveHk("Awakened Ice Admiral")
+                        local needTideKeeper = not (ScriptStorage.Melees and ScriptStorage.Melees["Sharkman Karate"])
+                            and not (GetMeleeTool and GetMeleeTool("Sharkman Karate"))
+                            and hasSharkmanKaratePrereq ~= false
+                        local tideWait = needTideKeeper and IsBossAliveHk("Tide Keeper")
+                        local swanWait = FunctionsHandler.Trevor:Get("IsCompleted")
+                            and not (Storage and Storage.Get and Storage:Get("SwanDefeated"))
+                            and IsBossAliveHk("Don Swan")
+                        local hasSpecialItemHold = (typeof(CheckLegendaryItems) == "function" and CheckLegendaryItems())
+                            or (ScriptStorage.Tools and (
+                                ScriptStorage.Tools["Hidden Key"]
+                                or ScriptStorage.Tools["Library Key"]
+                                or ScriptStorage.Tools["Water Key"]
+                                or ScriptStorage.Tools["Red Key"]
+                                or ScriptStorage.Tools["Fire Essence"]
+                                or ScriptStorage.Tools["Flower 1"]
+                                or ScriptStorage.Tools["Flower 2"]
+                                or ScriptStorage.Tools["Flower 3"]
+                            ))
+                        local hasSpecialBoss = typeof(HasSea2LiveSpecialBossOpportunity) == "function"
+                            and HasSea2LiveSpecialBossOpportunity()
+                        if not iceAlive and not tideWait and not swanWait and not hasSpecialItemHold and not hasSpecialBoss then
+                            if typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop() then
+                                FunctionsHandler.UtillyItemsActivitation:Set("CurrentProgressLevel", "HopIceAdmiral")
+                                return "HopIceAdmiral"
+                            elseif typeof(getgenv().__KaitunHopWaitRemaining) == "function" then
+                                local remHop = getgenv().__KaitunHopWaitRemaining() or 0
+                                if remHop > 0 then
+                                    SetTask("SubTask", "Hidden Key | Chờ Hop tìm Awakened Ice Admiral (" .. tostring(remHop) .. "s)")
+                                end
+                            end
+                        end
+                    elseif SeaIndex == 3 and hopFindBossHk and (os.time() - (LastTravel or 0)) > 15 then
+                        local inPirateRaid = typeof(IsPirateRaidActiveForCdk) == "function" and IsPirateRaidActiveForCdk()
+                        local farmingSea3 = typeof(IsFarmingMaterialOrItemInSea) == "function" and IsFarmingMaterialOrItemInSea(3)
+                        local hasSea3RareItem = (typeof(CheckLegendaryItems) == "function" and CheckLegendaryItems())
+                            or (ScriptStorage.Tools and (
+                                ScriptStorage.Tools["Hallow Essence"]
+                                or ScriptStorage.Tools["Fire Essence"]
+                                or ScriptStorage.Tools["Red Key"]
+                                or ScriptStorage.Tools["God's Chalice"]
+                                or ScriptStorage.Tools["Sweet Chalice"]
+                                or ScriptStorage.Tools["Torch"]
+                            ))
+                            or (bpHk and (bpHk:FindFirstChild("God's Chalice") or bpHk:FindFirstChild("Sweet Chalice") or bpHk:FindFirstChild("Hallow Essence") or bpHk:FindFirstChild("Fire Essence")))
+                            or (charHk and (charHk:FindFirstChild("God's Chalice") or charHk:FindFirstChild("Sweet Chalice") or charHk:FindFirstChild("Hallow Essence") or charHk:FindFirstChild("Fire Essence")))
+                        local hasSea3RareBoss = IsBossAliveHk("rip_indra True Form")
+                            or IsBossAliveHk("rip_indra")
+                            or IsBossAliveHk("Dough King")
+                            or IsBossAliveHk("Cake Prince")
+                            or IsBossAliveHk("Soul Reaper")
+                        if not inPirateRaid and not ScriptStorage.NeedSoulReaperForCDK and not farmingSea3 and not hasSea3RareItem and not hasSea3RareBoss then
+                            FunctionsHandler.UtillyItemsActivitation:Set("CurrentProgressLevel", "TravelToSea2HiddenKey")
+                            return "TravelToSea2HiddenKey"
+                        end
+                    end
+                end
+            end
+        end
     end)
     FunctionsHandler.UtillyItemsActivitation:RegisterMethod("Start", function()
         local currentUtilityItem = FunctionsHandler.UtillyItemsActivitation:Get("CurrentProgressLevel")
@@ -12745,8 +13011,68 @@ function sigmahub()
             ScriptStorage._utilActionCooldown[currentUtilityItem] = nowClk
         end
         if currentUtilityItem == "Hidden Key" then
-            Remotes.CommF_:InvokeServer("OpenRengoku")
+            if SeaIndex ~= 2 then
+                return
+            end
+            FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call("Hidden Key")
+            task.wait(0.2)
+            pcall(function()
+                Remotes.CommF_:InvokeServer("OpenRengoku")
+            end)
+            task.wait(0.35)
+            local stillHasHiddenKey = (LocalPlayer:FindFirstChild("Backpack") and LocalPlayer.Backpack:FindFirstChild("Hidden Key") ~= nil)
+                or (LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Hidden Key") ~= nil)
+            if stillHasHiddenKey then
+                local secretChestCFrame = CFrame.new(6571.12, 296.72, -6967.53)
+                SetTask("MainTask", "Hidden Key | Đang bay tới rương Rengoku tại Ice Castle")
+                local flyDeadline = os.clock() + 45
+                while getgenv().AutoKaitun and not _G.Stop and os.clock() < flyDeadline do
+                    if not CheckIsPlayerAlive(LocalPlayer) then
+                        break
+                    end
+                    FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call("Hidden Key")
+                    if CaculateDistance(secretChestCFrame) <= 12 then
+                        break
+                    end
+                    TweenController.Create(secretChestCFrame)
+                    task.wait(0.2)
+                end
+                TweenController.Reset()
+                if CheckIsPlayerAlive(LocalPlayer) and CaculateDistance(secretChestCFrame) <= 18 then
+                    FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call("Hidden Key")
+                    task.wait(0.2)
+                    pcall(function()
+                        Remotes.CommF_:InvokeServer("OpenRengoku")
+                    end)
+                    pcall(function()
+                        local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                        local iceCastle = Services.Workspace and Services.Workspace:FindFirstChild("Map") and Services.Workspace.Map:FindFirstChild("IceCastle")
+                        if hrp and iceCastle then
+                            for _, desc in ipairs(iceCastle:GetDescendants()) do
+                                if desc:IsA("ProximityPrompt") and (desc.Parent and desc.Parent:IsA("BasePart")) and (desc.Parent.Position - hrp.Position).Magnitude <= 35 then
+                                    if typeof(fireproximityprompt) == "function" then
+                                        pcall(fireproximityprompt, desc)
+                                    end
+                                elseif desc:IsA("TouchTransmitter") and desc.Parent and desc.Parent:IsA("BasePart") and (desc.Parent.Position - hrp.Position).Magnitude <= 35 then
+                                    if typeof(firetouchinterest) == "function" then
+                                        pcall(firetouchinterest, hrp, desc.Parent, 0)
+                                        pcall(firetouchinterest, hrp, desc.Parent, 1)
+                                    end
+                                end
+                            end
+                        end
+                    end)
+                    task.wait(0.45)
+                end
+            end
             pcall(RefreshInventory)
+            local stillKeyAfter = (LocalPlayer:FindFirstChild("Backpack") and LocalPlayer.Backpack:FindFirstChild("Hidden Key") ~= nil)
+                or (LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Hidden Key") ~= nil)
+            if not stillKeyAfter or (ScriptStorage.Backpack and ScriptStorage.Backpack.Rengoku ~= nil) then
+                SpecialItems = nil
+                FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call("Melee")
+                alert("Rengoku", "Đã mở khóa kiếm Rengoku bằng Hidden Key!")
+            end
         elseif currentUtilityItem == "Water Key" then
             if SeaIndex ~= 2 then
                 return
@@ -12956,6 +13282,54 @@ function sigmahub()
             SetTask("SubTask", "Melee | Sharkman Karate | Đang Hop tìm Boss Tide Keeper...")
             alert("Boss Hunter", "Hopping server for Tide Keeper (Water Key)...")
             Hop("Find Boss Tide Keeper (Water Key)")
+        elseif currentUtilityItem == "HopIceAdmiral" then
+            if SeaIndex ~= 2 then
+                return
+            end
+            local bpNow = LocalPlayer and LocalPlayer:FindFirstChild("Backpack")
+            local charNow = LocalPlayer and LocalPlayer.Character
+            if
+                (ScriptStorage.Backpack and ScriptStorage.Backpack.Rengoku ~= nil)
+                or (bpNow and (bpNow:FindFirstChild("Rengoku") ~= nil or bpNow:FindFirstChild("Hidden Key") ~= nil))
+                or (charNow and (charNow:FindFirstChild("Rengoku") ~= nil or charNow:FindFirstChild("Hidden Key") ~= nil))
+                or (ScriptStorage.Tools and ScriptStorage.Tools["Hidden Key"] ~= nil)
+                or (typeof(CheckItem) == "function" and CheckItem("Rengoku"))
+            then
+                return
+            end
+            local wsEnemies = Services.Workspace:FindFirstChild("Enemies")
+            local rsFolder = Services.ReplicatedStorage
+            local wsIce = wsEnemies and wsEnemies:FindFirstChild("Awakened Ice Admiral")
+            local rsIce = rsFolder and rsFolder:FindFirstChild("Awakened Ice Admiral")
+            if (wsIce and wsIce:FindFirstChild("Humanoid") and wsIce.Humanoid.Health > 0 and (wsIce:GetAttribute("FailureCount") or 0) < 3)
+                or (rsIce and rsIce:FindFirstChild("Humanoid") and rsIce.Humanoid.Health > 0 and (rsIce:GetAttribute("FailureCount") or 0) < 3)
+            then
+                return
+            end
+            SetTask("MainTask", "Hidden Key | Awakened Ice Admiral | Hopping Server")
+            SetTask("SubTask", "Hidden Key | Thiếu Rengoku -> Đang Hop tìm Awakened Ice Admiral...")
+            alert("Hidden Key", "Đang Hop server tìm Awakened Ice Admiral (Hidden Key)...")
+            Hop("Find Awakened Ice Admiral (Hidden Key)")
+        elseif currentUtilityItem == "TravelToSea2HiddenKey" then
+            if SeaIndex ~= 3 then
+                return
+            end
+            if (os.time() - (LastTravel or 0)) <= 15 then
+                return
+            end
+            LastTravel = os.time()
+            if Storage and Storage.Set then
+                Storage:Set("ReturnSeaTarget", 2)
+                Storage:Set("ReturnSeaReason", "Hidden Key")
+                Storage:Save()
+            end
+            TweenController.Reset()
+            SetTask("MainTask", "Hidden Key | Thiếu Rengoku -> Về Sea 2 tìm đánh Awakened Ice Admiral")
+            SetTask("SubTask", "Sea Travel | Teleporting to Sea 2 (Hidden Key / Rengoku)")
+            alert("Hidden Key", "Thiếu Rengoku -> Đang về Sea 2 tìm đánh Awakened Ice Admiral!")
+            pcall(function()
+                Remotes.CommF_:InvokeServer("TravelDressrosa")
+            end)
         elseif currentUtilityItem == "Soul Reaper Spawner" then
             DebugLog("Use Hallow Essence")
             local wsEnemies = Services.Workspace and Services.Workspace:FindFirstChild("Enemies")
