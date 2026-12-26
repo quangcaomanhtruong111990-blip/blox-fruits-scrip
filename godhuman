@@ -1318,21 +1318,24 @@ function sigmahub()
                     pcall(function() ScriptStorage.Connections.FpsBoostAdded:Disconnect() end)
                 end
                 ScriptStorage.Connections.FpsBoostAdded = workspace.DescendantAdded:Connect(function(desc)
-                    local npcsDir = workspace:FindFirstChild("NPCs")
-                    if npcsDir and desc:IsDescendantOf(npcsDir) then
-                        return
-                    end
-                    if
-                        desc:IsA("ParticleEmitter")
+                    local isVfx = desc:IsA("ParticleEmitter")
                         or desc:IsA("Trail")
                         or desc:IsA("Beam")
                         or desc:IsA("Fire")
                         or desc:IsA("Smoke")
                         or desc:IsA("Sparkles")
                         or desc:IsA("Light")
-                    then
+                    local isExp = (not isVfx) and desc:IsA("Explosion")
+                    if not isVfx and not isExp then
+                        return
+                    end
+                    local npcsDir = workspace:FindFirstChild("NPCs")
+                    if npcsDir and desc:IsDescendantOf(npcsDir) then
+                        return
+                    end
+                    if isVfx then
                         desc.Enabled = false
-                    elseif desc:IsA("Explosion") then
+                    else
                         desc.Visible = false
                     end
                 end)
@@ -1894,16 +1897,26 @@ function sigmahub()
     end
     function SetTask(taskKey, value)
         local finalValue = value
-        if taskKey == "SubTask" and ScriptStorage and ScriptStorage.CdkPipelineNote and ScriptStorage.CdkPipelineNote ~= "" then
+        if taskKey == "SubTask" and ScriptStorage then
             local rawStr = tostring(value or "")
-            if
-                rawStr ~= "Disabled"
-                and not string.find(rawStr, "CDK", 1, true)
-                and not string.find(rawStr, "Tushita", 1, true)
-                and not string.find(rawStr, "Yama", 1, true)
-                and not string.find(rawStr, "Mastery", 1, true)
-            then
-                finalValue = (rawStr ~= "" and (rawStr .. " | ") or "") .. tostring(ScriptStorage.CdkPipelineNote)
+            if ScriptStorage.CdkPipelineNote and ScriptStorage.CdkPipelineNote ~= "" then
+                if
+                    rawStr ~= "Disabled"
+                    and not string.find(rawStr, "CDK", 1, true)
+                    and not string.find(rawStr, "Tushita", 1, true)
+                    and not string.find(rawStr, "Yama", 1, true)
+                    and not string.find(rawStr, "Mastery", 1, true)
+                then
+                    finalValue = (rawStr ~= "" and (rawStr .. " | ") or "") .. tostring(ScriptStorage.CdkPipelineNote)
+                end
+            end
+            if ScriptStorage._raidDiagNote and ScriptStorage._raidDiagNote ~= "" and os.clock() < (ScriptStorage._raidDiagUntil or 0) then
+                if rawStr ~= "Disabled" and not string.find(rawStr, "Lỗi đổi Chip", 1, true) and not string.find(rawStr, "RaidChip:", 1, true) then
+                    finalValue = tostring(ScriptStorage._raidDiagNote) .. (finalValue ~= "" and (" | " .. finalValue) or "")
+                end
+            elseif ScriptStorage._raidDiagNote then
+                ScriptStorage._raidDiagNote = nil
+                ScriptStorage._raidDiagUntil = 0
             end
         end
         if ScriptStorage.Task[taskKey] == finalValue then
@@ -1937,17 +1950,27 @@ function sigmahub()
             local mainGui = LocalPlayer
                 and LocalPlayer:FindFirstChild("PlayerGui")
                 and LocalPlayer.PlayerGui:FindFirstChild("Main")
-            local timerLabel = mainGui and mainGui:FindFirstChild("Timer")
-            if not (timerLabel and timerLabel.Visible) then
+            if not mainGui then
                 return false
             end
-            local txt = tostring(timerLabel.Text or "")
-            local trimmed = txt:gsub("^%s+", ""):gsub("%s+$", "")
-            if trimmed == "" or trimmed == "00:00" or trimmed == "0:00" then
-                return false
+            local topList = mainGui:FindFirstChild("TopHUDList")
+            local candTimers = {
+                mainGui:FindFirstChild("Timer"),
+                topList and topList:FindFirstChild("RaidTimer"),
+            }
+            for _, timerLabel in ipairs(candTimers) do
+                if timerLabel and timerLabel.Visible then
+                    local txt = tostring(timerLabel.Text or "")
+                    local trimmed = txt:gsub("^%s+", ""):gsub("%s+$", "")
+                    if trimmed ~= "" and trimmed ~= "00:00" and trimmed ~= "0:00" then
+                        local low = string.lower(trimmed)
+                        if string.find(low, "time", 1, true) ~= nil or string.match(trimmed, "%d+:%d+") ~= nil then
+                            return true
+                        end
+                    end
+                end
             end
-            local low = string.lower(trimmed)
-            return string.find(low, "time", 1, true) ~= nil or string.match(trimmed, "%d+:%d+") ~= nil
+            return false
         end)
         return ok and active or false
     end
@@ -2005,7 +2028,8 @@ function sigmahub()
         else
             local atStation = (SeaIndex == 2 and CalculateDistance(Vector3.new(-6438.73535, 250.645355, -4501.50684)) <= 800)
                 or (SeaIndex == 3 and CalculateDistance(Vector3.new(-5016.0, 314.0, -2823.0)) <= 800)
-            if not atStation and GetLoadedRaidMapAnchor() then
+            local inOwnRaidProc = rc and rc.Get and rc:Get("IsInRaidProcess")
+            if not atStation and inOwnRaidProc and GetLoadedRaidMapAnchor() then
                 active = true
             elseif rc and rc.Methods and rc.Methods.GetCurrentRaidIsland then
                 local ok, island = pcall(function()
@@ -3690,10 +3714,13 @@ function sigmahub()
         local minSeaLevelReq = (SeaIndex == 2 and 700) or (SeaIndex == 3 and 1500) or 0
         local maxSeaLevelReq = (SeaIndex == 1 and 699) or (SeaIndex == 2 and 1499) or math.huge
         local playerLevel = tonumber(ScriptStorage.PlayerData and ScriptStorage.PlayerData.Level) or 1
+        local skipSubmergedQuests = (SeaIndex == 3)
+            and (ScriptStorage._submergedLockedUntil ~= nil and os.time() < ScriptStorage._submergedLockedUntil)
+            and not (TweenController and TweenController.IsPlayerInSubmergedIsland and TweenController.IsPlayerInSubmergedIsland())
         local highestLevelReq = -1
         local matchedQuest = nil
         for questId, questList in pairs(QuestManager.Quests) do
-            if not QuestManager.BlacklistedQuestIds[questId] then
+            if not QuestManager.BlacklistedQuestIds[questId] and not (skipSubmergedQuests and string.find(tostring(questId), "Submerged", 1, true)) then
                 local firstStep = questList[1]
                 if
                     firstStep
@@ -3711,7 +3738,7 @@ function sigmahub()
         if not matchedQuest then
             highestLevelReq = -1
             for questId, questList in pairs(QuestManager.Quests) do
-                if not QuestManager.BlacklistedQuestIds[questId] then
+                if not QuestManager.BlacklistedQuestIds[questId] and not (skipSubmergedQuests and string.find(tostring(questId), "Submerged", 1, true)) then
                     local firstStep = questList[1]
                     if
                         firstStep
@@ -3892,14 +3919,17 @@ function sigmahub()
                 return false
             end
             local questContainer = mainGui and mainGui:FindFirstChild("Quest")
-            if not scanContainerForQuest(questContainer, 1500) then
-                local canDeepScan = (not questContainer or questContainer.Visible)
-                    or not ScriptStorage._lastHudDeepScanAt
-                    or (nowClk - ScriptStorage._lastHudDeepScanAt) >= 2.5
-                if canDeepScan then
-                    ScriptStorage._lastHudDeepScanAt = nowClk
-                    if not scanContainerForQuest(mainGui, 15000) then
-                        scanContainerForQuest(playerGui, 25000)
+            local questVisibleNow = questContainer and questContainer.Visible
+            if not questContainer or questVisibleNow then
+                if not scanContainerForQuest(questContainer, 1000) then
+                    local canDeepScan = (not questContainer)
+                        or not ScriptStorage._lastHudDeepScanAt
+                        or (nowClk - ScriptStorage._lastHudDeepScanAt) >= 8.0
+                    if canDeepScan then
+                        ScriptStorage._lastHudDeepScanAt = nowClk
+                        if not scanContainerForQuest(mainGui, 3500) then
+                            scanContainerForQuest(playerGui, 5000)
+                        end
                     end
                 end
             end
@@ -4152,10 +4182,20 @@ function sigmahub()
         if bypassConfig and bypassConfig["Item Dont Reset"] then
             local dontReset = bypassConfig["Item Dont Reset"]
             local char = game.Players.LocalPlayer.Character
-            if dontReset["Blox Fruits"] and char then
-                for _, child in ipairs(char:GetChildren()) do
-                    if child:IsA("Tool") and string.find(child.Name, "Fruit") then
-                        return false
+            local bp = game.Players.LocalPlayer:FindFirstChild("Backpack")
+            if dontReset["Blox Fruits"] then
+                if char then
+                    for _, child in ipairs(char:GetChildren()) do
+                        if child:IsA("Tool") and string.find(child.Name, "Fruit") then
+                            return false
+                        end
+                    end
+                end
+                if bp then
+                    for _, child in ipairs(bp:GetChildren()) do
+                        if child:IsA("Tool") and string.find(child.Name, "Fruit") then
+                            return false
+                        end
                     end
                 end
             end
@@ -4272,6 +4312,28 @@ function sigmahub()
         local SUBMARINE_EXIT_FALLBACK_CFRAME = CFrame.new(11427, -2157, 9726)
         local _nextSubmarineEnterAt = 0
         local _nextSubmarineExitAt = 0
+        local _submergedEnterFails = 0
+
+        local function ResolveNetRemoteFn(rfName)
+            local modules = game.ReplicatedStorage:FindFirstChild("Modules")
+            local netFolder = modules and modules:FindFirstChild("Net")
+            local directRf = netFolder and (netFolder:FindFirstChild("RF/" .. rfName) or netFolder:FindFirstChild(rfName))
+            if directRf then
+                return directRf
+            end
+            local okReq, netMod = pcall(function()
+                return require(game.ReplicatedStorage.Modules.Net)
+            end)
+            if okReq and netMod and netMod.RemoteFunction then
+                local okFn, rf = pcall(function()
+                    return netMod:RemoteFunction(rfName)
+                end)
+                if okFn and rf then
+                    return rf
+                end
+            end
+            return nil
+        end
 
         function TweenController.IsPosInSubmergedIsland(pos)
             if SeaIndex ~= 3 or not pos then
@@ -4322,18 +4384,7 @@ function sigmahub()
         end
 
         local function InvokeSubmarineExitTransport(targetPos)
-            local subRf = nil
-            pcall(function()
-                local netMod = require(game.ReplicatedStorage.Modules.Net)
-                if netMod and netMod.RemoteFunction then
-                    subRf = netMod:RemoteFunction("SubmarineTransportation")
-                end
-            end)
-            if not subRf then
-                local modules = game.ReplicatedStorage:FindFirstChild("Modules")
-                local netFolder = modules and modules:FindFirstChild("Net")
-                subRf = netFolder and netFolder:FindFirstChild("RF/SubmarineTransportation")
-            end
+            local subRf = ResolveNetRemoteFn("SubmarineTransportation")
             if not subRf then
                 return false
             end
@@ -4384,19 +4435,46 @@ function sigmahub()
                 return false
             end
             if targetInSub then
-                if CaculateDistance(SUBMARINE_ENTER_CFRAME) > 15 then
-                    TweenController.Create(SUBMARINE_ENTER_CFRAME, true)
+                if ScriptStorage._submergedLockedUntil and os.time() < ScriptStorage._submergedLockedUntil then
+                    return true
+                end
+                local enterNpcCf = FindWorldNpcCFrame("Submarine Worker", SUBMARINE_ENTER_CFRAME)
+                if CaculateDistance(enterNpcCf) > 15 then
+                    TweenController.Create(enterNpcCf + Vector3.new(0, 2, 2), true)
                     return true
                 end
                 TweenController.Reset()
                 if os.clock() >= _nextSubmarineEnterAt then
-                    _nextSubmarineEnterAt = os.clock() + 5
-                    pcall(function()
-                        local netModule = require(game.ReplicatedStorage.Modules.Net)
-                        netModule:RemoteFunction("SubmarineWorkerSpeak"):InvokeServer("TravelToSubmergedIsland")
-                    end)
-                    AwaitUntilPlayerLoaded(game.Players.LocalPlayer)
-                    task.wait(0.8)
+                    _nextSubmarineEnterAt = os.clock() + 4
+                    local subSpeakRf = ResolveNetRemoteFn("SubmarineWorkerSpeak")
+                    local okSpeak, resSpeak = false, "no-remote"
+                    if subSpeakRf then
+                        okSpeak, resSpeak = pcall(function()
+                            return subSpeakRf:InvokeServer("TravelToSubmergedIsland")
+                        end)
+                    end
+                    local waitEnd = os.clock() + 2.5
+                    while os.clock() < waitEnd and not TweenController.IsPlayerInSubmergedIsland() and not _G.Stop do
+                        task.wait(0.25)
+                    end
+                    if TweenController.IsPlayerInSubmergedIsland() then
+                        _submergedEnterFails = 0
+                        ScriptStorage._submergedLockedUntil = 0
+                        pcall(function()
+                            Remotes.CommF_:InvokeServer("SetLastSpawnPoint", "SubmergedIsland")
+                        end)
+                        AwaitUntilPlayerLoaded(game.Players.LocalPlayer)
+                        task.wait(0.6)
+                    else
+                        _submergedEnterFails = _submergedEnterFails + 1
+                        pcall(warn, "[Submerged] TravelToSubmergedIsland failed:", tostring(okSpeak), tostring(resSpeak), "tries=", _submergedEnterFails)
+                        if _submergedEnterFails >= 2 then
+                            _submergedEnterFails = 0
+                            ScriptStorage._submergedLockedUntil = os.time() + 180
+                            SetTask("SubTask", "Chưa vào được Đảo Ngầm (cần đánh Boss Tyrant of the Skies) -> Chuyển farm Tiki Outpost")
+                            alert("Submerged Island", "Chưa mở khóa Đảo Ngầm (cần hạ Boss Tyrant of the Skies ở Tiki Outpost)! Tạm chuyển sang farm Tiki Outpost 3 phút.")
+                        end
+                    end
                 end
                 return true
             end
@@ -4501,11 +4579,13 @@ function sigmahub()
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         local head = char and char:FindFirstChild("Head")
         local bv = head and head:FindFirstChild("eltrul")
-        local keepHover = (not releaseHover)
+        local isSafetyPaused = (not _G.Stop)
+            and (getgenv().__KaitunSafetyPauseUntil ~= nil and os.clock() < getgenv().__KaitunSafetyPauseUntil)
+        local keepHover = ((not releaseHover) or isSafetyPaused)
             and (not _G.Stop)
             and hum
             and hum.Health > 0
-            and ((os.clock() - (ScriptStorage._lastTweenActiveAt or 0)) <= 1.2)
+            and (isSafetyPaused or (os.clock() - (ScriptStorage._lastTweenActiveAt or 0)) <= 1.2)
         if bv and not keepHover then
             bv.Velocity = Vector3.zero
             bv.MaxForce = Vector3.zero
@@ -4518,10 +4598,12 @@ function sigmahub()
         local head = char and char:FindFirstChild("Head")
         local isActivelyTweening = (not _G.Stop) and TweenInstance and TweenInstance.PlaybackState == Enum.PlaybackState.Playing
         if not isActivelyTweening then
+            local isSafetyPaused = (not _G.Stop)
+                and (getgenv().__KaitunSafetyPauseUntil ~= nil and os.clock() < getgenv().__KaitunSafetyPauseUntil)
             local keepHover = (not _G.Stop)
                 and hum
                 and hum.Health > 0
-                and ((os.clock() - (ScriptStorage._lastTweenActiveAt or 0)) <= 1.2)
+                and (isSafetyPaused or (os.clock() - (ScriptStorage._lastTweenActiveAt or 0)) <= 1.2)
             if _noclipApplied or not keepHover then
                 RestoreNoclipState(not keepHover)
             end
@@ -5363,6 +5445,14 @@ function sigmahub()
                 local noDamageSince = nil
                 while task.wait(0.08) do
                     if _G.Stop then
+                        ScriptStorage._bossHealLift = false
+                        return
+                    end
+                    if opts and opts.StopWhen and opts.StopWhen() then
+                        ScriptStorage._bossHealLift = false
+                        if TweenController and TweenController.Reset then
+                            pcall(TweenController.Reset)
+                        end
                         return
                     end
                     if
@@ -5379,6 +5469,10 @@ function sigmahub()
                     local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
                     if not myChar or not myHum or not myHrp or myHum.Health <= 0 then
                         ScriptStorage._raidHealLift = false
+                        ScriptStorage._bossHealLift = false
+                        if opts then
+                            opts.Died = true
+                        end
                         if (opts and opts.IsRaid) or (typeof(IsInActiveRaid) == "function" and IsInActiveRaid()) then
                             ScriptStorage._diedInRaid = true
                             ScriptStorage._lastRaidDeathAt = os.clock()
@@ -5452,6 +5546,7 @@ function sigmahub()
                     local isRaidCombat = (opts and opts.IsRaid) or (typeof(IsInActiveRaid) == "function" and IsInActiveRaid())
                     if isRaidCombat then
                         ScriptStorage._wasInRaidCombat = true
+                        ScriptStorage._bossHealLift = false
                         if myHum.MaxHealth > 0 then
                             local hpRatio = myHum.Health / myHum.MaxHealth
                             if hpRatio <= 0.42 then
@@ -5462,14 +5557,31 @@ function sigmahub()
                         end
                     else
                         ScriptStorage._raidHealLift = false
+                        if opts and opts.IsThirdSeaIndra and myHum.MaxHealth > 0 then
+                            local hpRatio = myHum.Health / myHum.MaxHealth
+                            if hpRatio <= 0.38 then
+                                ScriptStorage._bossHealLift = true
+                            elseif ScriptStorage._bossHealLift and hpRatio >= 0.78 then
+                                ScriptStorage._bossHealLift = false
+                            end
+                        else
+                            ScriptStorage._bossHealLift = false
+                        end
                     end
+                    local healingLiftActive = (isRaidCombat and ScriptStorage._raidHealLift) or (not isRaidCombat and ScriptStorage._bossHealLift)
                     local hoverY = isRaidCombat
                         and (ScriptStorage._raidHealLift and 115 or (isBossTarget and 46 or 44))
+                        or (ScriptStorage._bossHealLift and 92)
+                        or (opts and opts.IsThirdSeaIndra and 23)
                         or (MonResult.Name == "Cursed Skeleton" and 14)
                         or (MonResult.Name == "Don Swan" and 18)
                         or (isBossTarget and 17)
                         or (((ScriptStorage.PlayerData and ScriptStorage.PlayerData.Level) or 1) < 50 and 26 or 22)
-                    local circleRad = isRaidCombat and (isBossTarget and 20 or 18) or (isBossTarget and 10 or 14)
+                    local circleRad = isRaidCombat
+                        and (isBossTarget and 20 or 18)
+                        or (ScriptStorage._bossHealLift and 22)
+                        or (opts and opts.IsThirdSeaIndra and 15)
+                        or (isBossTarget and 10 or 14)
                     local flyTarget
                     if isRaidCombat then
                         local safeRaidY = math.max(monRoot.Position.Y + hoverY, ScriptStorage._raidHealLift and 120 or 44)
@@ -5485,15 +5597,18 @@ function sigmahub()
                                 or CFrame.new(orbitX, safeRaidY, orbitZ)
                         end
                     else
+                        if ScriptStorage._bossHealLift then
+                            SetTask("SubTask", "Third Sea Quest | Máu thấp -> Bay lên cao hồi máu")
+                        end
                         flyTarget = (CaculateDistance(monRoot.Position) > 70)
                             and (CFrame.new(monRoot.Position) + Vector3.new(0, hoverY + 4, 0))
                             or (CaculateCircreDirection(monRoot.CFrame, circleRad) + Vector3.new(0, hoverY, 0))
                     end
                     TweenController.Create(flyTarget)
-                    if not (isRaidCombat and ScriptStorage._raidHealLift) and CaculateDistance(monRoot.Position) <= 140 and enemiesFolder and MonResult:IsDescendantOf(enemiesFolder) then
+                    if not healingLiftActive and CaculateDistance(monRoot.Position) <= 140 and enemiesFolder and MonResult:IsDescendantOf(enemiesFolder) then
                         CombatController.Grab(mobName or "")
                     end
-                    if not (isRaidCombat and ScriptStorage._raidHealLift) and CaculateDistance(monRoot.Position) <= 90 and enemiesFolder and MonResult:IsDescendantOf(enemiesFolder) then
+                    if not healingLiftActive and CaculateDistance(monRoot.Position) <= 90 and enemiesFolder and MonResult:IsDescendantOf(enemiesFolder) then
                         if onGiveUp then
                             onGiveUp()
                         end
@@ -5590,7 +5705,7 @@ function sigmahub()
                             attackTicks = attackTicks + 1
                             attackTicks2 = attackTicks2 + 1
                         end
-                        local timeoutLimit = isBossTarget and 120 or 60
+                        local timeoutLimit = (opts and tonumber(opts.TimeoutLimit)) or (isBossTarget and 120 or 60)
                         if attackTicks > timeoutLimit and MonResult.Name ~= "Core" then
                             alert("Combat Alert", "Attack timeout (>" .. tostring(timeoutLimit) .. "s), switching target...")
                             break
@@ -5708,10 +5823,17 @@ function sigmahub()
                     ["Baking Staff"] = Vector3.new(-1887, 78, -12998),
                     ["Cookie Crafter"] = Vector3.new(-2374, 38, -12125),
                     ["Cake Guard"] = Vector3.new(-1598, 43, -12244),
-                    ["Sun-kissed Warrior"] = Vector3.new(-16250, 55, 1000),
+                    ["Sun-kissed Warrior"] = Vector3.new(-16347, 64, 984),
                     ["Isle Outlaw"] = Vector3.new(-16100, 55, -500),
                     ["Island Boy"] = Vector3.new(-16800, 55, -1000),
+                    ["Isle Champion"] = Vector3.new(-16641, 24, 1044),
                     ["Sun-kissed Champion"] = Vector3.new(-17200, 55, 500),
+                    ["Serpent Hunter"] = Vector3.new(-16521, 106, 1488),
+                    ["Skull Slayer"] = Vector3.new(-16855, 122, 1478),
+                    ["Reef Bandit"] = Vector3.new(11450, -2138, 9700),
+                    ["Coral Pirate"] = Vector3.new(11450, -2138, 9700),
+                    ["Sea Chanter"] = Vector3.new(11500, -2138, 10200),
+                    ["High Disciple"] = Vector3.new(11700, -2138, 10600),
                     ["Deepsea Raider"] = Vector3.new(11500, -2138, 9500),
                     ["Ocean Prophet"] = Vector3.new(11400, -2138, 10200),
                     ["Abyssal Sentinel"] = Vector3.new(11600, -2138, 10600),
@@ -9001,14 +9123,21 @@ function sigmahub()
                 local questInfo = materialConfig[4]
                 local curCount = (ScriptStorage.Backpack[neededMaterial] and ScriptStorage.Backpack[neededMaterial].Count) or 0
 
+                local canFarmThisMaterial = true
                 if SeaIndex ~= targetSea then
                     local isFarmingCurSea = IsFarmingMaterialOrItemInSea(SeaIndex)
                     if not isFarmingCurSea then
-                        if targetSea == 3 and SeaIndex == 2 and GetCachedZQuestProgress(false) ~= 1 then
-                            FunctionsHandler.ThirdSeaPuzzle:Set("State", true)
-                            return
+                        if targetSea == 3 and SeaIndex == 2 then
+                            local zProgGh = GetCachedZQuestProgress(false)
+                            if zProgGh ~= 1 then
+                                if zProgGh == 0 and (ScriptStorage._thirdSeaBeginCooldownUntil or 0) <= os.time() then
+                                    FunctionsHandler.ThirdSeaPuzzle:Set("State", true)
+                                    return
+                                end
+                                canFarmThisMaterial = false
+                            end
                         end
-                        if (os.time() - (LastTravel or 0) > 15) then
+                        if canFarmThisMaterial and (os.time() - (LastTravel or 0) > 15) then
                             LastTravel = os.time()
                             if targetSea < SeaIndex and Storage and Storage.Set then
                                 Storage:Set("ReturnSeaTarget", targetSea)
@@ -9023,9 +9152,14 @@ function sigmahub()
                             end)
                         end
                     end
-                    return
+                    if canFarmThisMaterial then
+                        return
+                    end
                 end
-
+                if not canFarmThisMaterial then
+                    neededMaterial = nil
+                end
+                if neededMaterial then
                 SetTask("MainTask", "Godhuman | Farming " .. neededMaterial .. " (" .. tostring(curCount) .. "/" .. tostring(materialConfig[1]) .. ")")
                 if playerLevel >= questInfo[3] then
                     local claimMob, claimTitle = GetCurrentClaimQuest()
@@ -9050,6 +9184,7 @@ function sigmahub()
                 end
                 CombatController.Attack(targetMobs)
                 return
+                end
             else
                 if Storage and Storage.Get and Storage:Get("ReturnSeaReason") == "Godhuman" then
                     Storage:Set("ReturnSeaTarget", nil)
@@ -9384,6 +9519,30 @@ function sigmahub()
                 LastKnownTargetName = nil
                 QuestMissingSince = nil
                 ScriptStorage._lastActiveQuestMob = nil
+            end
+            if claimedQuestMob and SeaIndex == 3
+                and ScriptStorage._submergedLockedUntil and os.time() < ScriptStorage._submergedLockedUntil
+                and not (TweenController and TweenController.IsPlayerInSubmergedIsland and TweenController.IsPlayerInSubmergedIsland())
+            then
+                local resolvedSubCheck = QuestManager:ResolveActiveTarget(claimedQuestMob) or claimedQuestMob
+                local subMobSet = {
+                    ["Reef Bandit"] = true,
+                    ["Coral Pirate"] = true,
+                    ["Sea Chanter"] = true,
+                    ["Ocean Prophet"] = true,
+                    ["High Disciple"] = true,
+                    ["Grand Devotee"] = true,
+                    ["Deepsea Raider"] = true,
+                    ["Abyssal Sentinel"] = true,
+                }
+                if subMobSet[tostring(resolvedSubCheck)] then
+                    pcall(QuestManager.AbandonQuest)
+                    task.wait(0.2)
+                    claimedQuestMob = nil
+                    LastKnownTargetName = nil
+                    QuestMissingSince = nil
+                    ScriptStorage._lastActiveQuestMob = nil
+                end
             end
             local targetName
             if claimedQuestMob then
@@ -10444,7 +10603,31 @@ function sigmahub()
                 end
             end
 
-            local function MoveToSafeCFrame(targetCf, maxActiveSeconds, allowTouchDuringMove)
+            local function HoldPuzzleHover()
+                ScriptStorage._lastTweenActiveAt = os.clock()
+                local curChar = LocalPlayer and LocalPlayer.Character
+                local curHrp = curChar and curChar:FindFirstChild("HumanoidRootPart")
+                local curHead = curChar and curChar:FindFirstChild("Head")
+                if curHead then
+                    local bv = curHead:FindFirstChild("eltrul")
+                    if not bv then
+                        bv = Instance.new("BodyVelocity")
+                        bv.Name = "eltrul"
+                        bv.Parent = curHead
+                    end
+                    bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+                    bv.Velocity = Vector3.zero
+                end
+                if curHrp then
+                    pcall(function()
+                        curHrp.AssemblyLinearVelocity = Vector3.zero
+                        curHrp.AssemblyAngularVelocity = Vector3.zero
+                    end)
+                end
+            end
+
+            local function MoveToSafeCFrame(targetCf, maxActiveSeconds, allowTouchDuringMove, arriveDist)
+                local stopDist = arriveDist or 3.5
                 if not allowTouchDuringMove then
                     SetCharacterCanTouch(false)
                 end
@@ -10454,7 +10637,8 @@ function sigmahub()
                     local nowClk = os.clock()
                     local dt = nowClk - lastTick
                     lastTick = nowClk
-                    if CaculateDistance(targetCf) <= 3.5 then
+                    HoldPuzzleHover()
+                    if CaculateDistance(targetCf) <= stopDist then
                         break
                     end
                     if getgenv().__KaitunSafetyPauseUntil and nowClk < getgenv().__KaitunSafetyPauseUntil then
@@ -10465,22 +10649,24 @@ function sigmahub()
                             break
                         end
                         TweenController.Create(targetCf, true)
-                        task.wait(0.1)
+                        task.wait(0.08)
                     end
                 end
-                TweenController.Reset()
+                HoldPuzzleHover()
                 local curHrp = GetMyHrp()
                 if curHrp and CheckIsPlayerAlive(LocalPlayer) then
                     pcall(function()
                         curHrp.AssemblyLinearVelocity = Vector3.zero
                         curHrp.AssemblyAngularVelocity = Vector3.zero
-                        if CaculateDistance(targetCf) <= 10 and CaculateDistance(targetCf) > 3.5 then
+                        if CaculateDistance(targetCf) <= 10 and CaculateDistance(targetCf) > stopDist then
                             curHrp.CFrame = CFrame.new(targetCf.Position)
                         end
                     end)
                 end
-                SetCharacterCanTouch(true)
-                return CheckIsPlayerAlive(LocalPlayer) and not _G.Stop and getgenv().AutoKaitun and CaculateDistance(targetCf) <= 9
+                if allowTouchDuringMove then
+                    SetCharacterCanTouch(true)
+                end
+                return CheckIsPlayerAlive(LocalPlayer) and not _G.Stop and getgenv().AutoKaitun and CaculateDistance(targetCf) <= math.max(9, stopDist + 2)
             end
 
             local function FindColosseumQuestPlatesFolder()
@@ -10669,12 +10855,14 @@ function sigmahub()
             SetTask("SubTask", "Bartilo Quest | Đang vào phòng giải đố Colosseum...")
             if CaculateDistance(roomCenterCf) > 8 then
                 MoveToSafeCFrame(roomCenterCf, 12, false)
-                task.wait(0.35)
+                HoldPuzzleHover()
+                task.wait(0.25)
             end
 
             local questPlates = FindColosseumQuestPlatesFolder()
             if not questPlates then
                 for _ = 1, 10 do
+                    HoldPuzzleHover()
                     task.wait(0.25)
                     questPlates = FindColosseumQuestPlatesFolder()
                     if questPlates then
@@ -10725,21 +10913,35 @@ function sigmahub()
                     if info.obj and IsPlateGreen(info.obj) and not hasOutOfOrderGreen then
                         -- Đã sáng xanh đúng thứ tự rồi thì bỏ qua, không bấm lại tránh bị reset
                     else
-                        if not MoveToSafeCFrame(info.standCf, 12, false) then
+                        if not MoveToSafeCFrame(info.standCf, 12, false, 3.0) then
                             allPlatesCompleted = false
                             break
                         end
+                        -- Bật CanTouch và bay sát vào chính giữa ký tự trên tường trong khi vẫn giữ BodyVelocity treo lơ lửng
+                        SetCharacterCanTouch(true)
+                        local plateCf = CFrame.new(info.pos)
+                        MoveToSafeCFrame(plateCf, 6, true, 1.5)
                         local curHrp = GetMyHrp()
                         if not curHrp then
                             allPlatesCompleted = false
                             break
                         end
+                        pcall(function()
+                            HoldPuzzleHover()
+                            curHrp.CFrame = plateCf
+                        end)
 
                         ActivatePlateOnce(curHrp, info.obj, info.pos, false)
 
                         if info.obj then
                             local confirmed = false
-                            for _ = 1, 7 do
+                            for _ = 1, 9 do
+                                HoldPuzzleHover()
+                                pcall(function()
+                                    if curHrp and curHrp.Parent and CaculateDistance(plateCf) > 2.5 then
+                                        curHrp.CFrame = plateCf
+                                    end
+                                end)
                                 task.wait(0.08)
                                 if IsPlateGreen(info.obj) then
                                     confirmed = true
@@ -10749,11 +10951,14 @@ function sigmahub()
                             -- Nếu lúc đầu có ký tự sáng sai thứ tự (VD đang kẹt 1 ô xanh), lần bấm đầu sẽ reset hết về xám -> bấm lại 1 lần nữa
                             if not confirmed and plateIdx == 1 and hasOutOfOrderGreen then
                                 hasOutOfOrderGreen = false
+                                HoldPuzzleHover()
                                 task.wait(0.15)
                                 curHrp = GetMyHrp()
                                 if curHrp then
+                                    pcall(function() curHrp.CFrame = plateCf end)
                                     ActivatePlateOnce(curHrp, info.obj, info.pos, false)
-                                    for _ = 1, 7 do
+                                    for _ = 1, 9 do
+                                        HoldPuzzleHover()
                                         task.wait(0.08)
                                         if IsPlateGreen(info.obj) then
                                             confirmed = true
@@ -10762,12 +10967,22 @@ function sigmahub()
                                     end
                                 end
                             end
-                            -- Thử fallback touch nếu ClickDetector không phản hồi
+                            -- Thử fallback touch trực tiếp nếu ClickDetector không phản hồi
                             if not confirmed then
                                 curHrp = GetMyHrp()
                                 if curHrp then
+                                    pcall(function()
+                                        HoldPuzzleHover()
+                                        curHrp.CFrame = plateCf
+                                    end)
                                     ActivatePlateOnce(curHrp, info.obj, info.pos, true)
-                                    for _ = 1, 6 do
+                                    for _ = 1, 9 do
+                                        HoldPuzzleHover()
+                                        pcall(function()
+                                            if curHrp and curHrp.Parent and CaculateDistance(plateCf) > 2.5 then
+                                                curHrp.CFrame = plateCf
+                                            end
+                                        end)
                                         task.wait(0.08)
                                         if IsPlateGreen(info.obj) then
                                             confirmed = true
@@ -10776,12 +10991,17 @@ function sigmahub()
                                     end
                                 end
                             end
+                            SetCharacterCanTouch(false)
+                            MoveToSafeCFrame(info.standCf, 4, false, 3.5)
                             if not confirmed then
                                 allPlatesCompleted = false
                                 break
                             end
                         else
+                            HoldPuzzleHover()
                             task.wait(0.45)
+                            SetCharacterCanTouch(false)
+                            MoveToSafeCFrame(info.standCf, 4, false, 3.5)
                         end
                     end
                 end
@@ -11267,7 +11487,9 @@ function sigmahub()
         end
     end)
     FunctionsHandler.RaidController:RegisterMethod("RefreshRaidType", function()
-        local currentFruit = tostring((ScriptStorage.PlayerData and ScriptStorage.PlayerData.DevilFruit) or "")
+        local lp = LocalPlayer or game.Players.LocalPlayer
+        local dfObj = lp and lp:FindFirstChild("Data") and lp.Data:FindFirstChild("DevilFruit")
+        local currentFruit = tostring((dfObj and dfObj.Value) or (ScriptStorage.PlayerData and ScriptStorage.PlayerData.DevilFruit) or "")
         local okRaids, raidsMod = pcall(function()
             return require(game.ReplicatedStorage.Raids)
         end)
@@ -11282,14 +11504,94 @@ function sigmahub()
         FunctionsHandler.RaidController:Set("CurrentChip", "Flame")
     end)
     FunctionsHandler.RaidController:RegisterMethod("GetRaidableFruits", function()
+        -- Bảo vệ tuyệt đối các trái hiếm/giá trị cao và các trái hệ Nguyên Tố / cày cấp quan trọng (Light, Magma, Ice, Dark, Ghost, Barrier...)
         local highTierFruits = {
             "Dragon", "Kitsune", "Leopard", "Spirit", "Control", "Venom", "Shadow", "Dough",
             "T-Rex", "Mammoth", "Gravity", "Blizzard", "Pain", "Rumble", "Portal", "Phoenix",
-            "Sound", "Spider", "Love", "Buddha", "Yeti", "Gas", "Creation", "Lightning", "Magnet"
+            "Sound", "Spider", "Love", "Buddha", "Yeti", "Gas", "Creation", "Lightning", "Magnet",
+            "Quake", "Magma", "Ghost", "Barrier", "Light", "Dark", "Ice"
         }
         local highTierMap = {}
         for _, name in ipairs(highTierFruits) do
-            highTierMap[name] = true
+            highTierMap[string.lower(name)] = true
+        end
+
+        local fruitAliasCanonical = {
+            ["blade"] = "chop",
+            ["chop"] = "chop",
+            ["eagle"] = "falcon",
+            ["falcon"] = "falcon",
+            ["anh sang"] = "light",
+            ["ánh sáng"] = "light",
+            ["bong toi"] = "dark",
+            ["bóng tối"] = "dark",
+            ["bang"] = "ice",
+            ["băng"] = "ice",
+            ["lua"] = "flame",
+            ["lửa"] = "flame",
+            ["dung nham"] = "magma",
+            ["phat to"] = "buddha",
+            ["phật tổ"] = "buddha",
+        }
+        local function CanonicalFruitKey(rawName)
+            if not rawName then return "" end
+            local s = string.lower(tostring(rawName)):gsub("^%s+", ""):gsub("%s+$", "")
+            if s == "" then return "" end
+            s = s:gsub("%s*%[.-%]%s*$", "")
+            s = s:gsub("%s+fruit$", "")
+            local left, right = string.match(s, "^(.-)%-(.+)$")
+            if left and right and left == right then
+                s = left
+            end
+            s = s:gsub("^%s+", ""):gsub("%s+$", "")
+            return fruitAliasCanonical[s] or s
+        end
+
+        -- Bảo vệ trái đang ăn hiện tại của tài khoản + các trái người dùng muốn giữ/săn
+        local protectedCanonical = {}
+        local lpCur = LocalPlayer or game.Players.LocalPlayer
+        local dfObj = lpCur and lpCur:FindFirstChild("Data") and lpCur.Data:FindFirstChild("DevilFruit")
+        local eatenRaw = tostring((dfObj and dfObj.Value) or (ScriptStorage.PlayerData and ScriptStorage.PlayerData.DevilFruit) or "")
+        if eatenRaw ~= "" and string.lower(eatenRaw) ~= "none" then
+            local eatenKey = CanonicalFruitKey(eatenRaw)
+            if eatenKey ~= "" then
+                protectedCanonical[eatenKey] = true
+            end
+        end
+        local function AddProtectedFruitName(fName)
+            if type(fName) == "string" and fName ~= "" then
+                local k = CanonicalFruitKey(fName)
+                if k ~= "" then
+                    protectedCanonical[k] = true
+                end
+            end
+        end
+        local sf = getgenv().SettingFarm
+        if type(sf) == "table" then
+            local sniperCfg = sf["Sniper Fruit Shop"]
+            if type(sniperCfg) == "table" and type(sniperCfg["Fruit Want Buy"]) == "table" then
+                for _, wantF in ipairs(sniperCfg["Fruit Want Buy"]) do
+                    AddProtectedFruitName(wantF)
+                end
+            end
+            local fruitsCfg = sf["Fruits"]
+            if type(fruitsCfg) == "table" and type(fruitsCfg["Fruit"]) == "table" and type(fruitsCfg["Fruit"]["FruitEat"]) == "table" then
+                for _, grp in pairs(fruitsCfg["Fruit"]["FruitEat"]) do
+                    if type(grp) == "table" then
+                        for _, wantF in ipairs(grp) do
+                            AddProtectedFruitName(wantF)
+                        end
+                    end
+                end
+            end
+            if type(sf["Raid"]) == "table" and type(sf["Raid"]["ProtectedFruits"]) == "table" then
+                for _, pf in ipairs(sf["Raid"]["ProtectedFruits"]) do
+                    AddProtectedFruitName(pf)
+                end
+            end
+        end
+        if type(getgenv().SelectFruit) == "string" then
+            AddProtectedFruitName(getgenv().SelectFruit)
         end
 
         local fruitBasePrices = {
@@ -11303,17 +11605,10 @@ function sigmahub()
             ["Spike"] = 180000,
             ["Flame"] = 250000,
             ["Falcon"] = 300000,
-            ["Ice"] = 350000,
             ["Sand"] = 420000,
-            ["Dark"] = 500000,
             ["Eagle"] = 550000,
             ["Diamond"] = 600000,
-            ["Light"] = 650000,
             ["Rubber"] = 750000,
-            ["Barrier"] = 800000,
-            ["Ghost"] = 940000,
-            ["Magma"] = 960000,
-            ["Quake"] = 1000000,
         }
 
         if not ScriptStorage._fruitPriceCache or (os.time() - (ScriptStorage._fruitPriceCacheAt or 0) > 300) then
@@ -11343,6 +11638,10 @@ function sigmahub()
         local function ExtractBaseFruitName(rawName, isStrictBloxFruit)
             if not rawName then return nil end
             local s = tostring(rawName)
+            local can = CanonicalFruitKey(s)
+            if can == "" or highTierMap[can] or protectedCanonical[can] then
+                return nil
+            end
             for _, high in ipairs(highTierFruits) do
                 if s == high or s == (high .. " Fruit") or s == (high .. "-" .. high) or string.find(s, "^" .. high:gsub("%-", "%%-") .. "[%-%s]") then
                     return nil
@@ -11357,7 +11656,11 @@ function sigmahub()
             elseif isStrictBloxFruit then
                 base = s
             end
-            if not base or highTierMap[base] then
+            if not base then
+                return nil
+            end
+            local baseCan = CanonicalFruitKey(base)
+            if baseCan == "" or highTierMap[baseCan] or protectedCanonical[baseCan] then
                 return nil
             end
             return base
@@ -11407,16 +11710,9 @@ function sigmahub()
             table.insert(candidates, entry)
         end
 
-        -- 1. Tools trái ác quỷ vật lý đang có sẵn trong Character / Backpack
+        -- 1. Chỉ lấy trái rác cấp thấp dư trong Backpack (KHÔNG lấy trái đang cầm trên tay Character để tránh lấy nhầm trái người chơi sắp ăn)
         local lp = game.Players.LocalPlayer
         local checkTools = {}
-        if lp and lp.Character then
-            for _, t in ipairs(lp.Character:GetChildren()) do
-                if t:IsA("Tool") and (t.ToolTip == "Blox Fruit" or string.sub(t.Name, -6) == " Fruit") then
-                    table.insert(checkTools, t)
-                end
-            end
-        end
         if lp and lp:FindFirstChild("Backpack") then
             for _, t in ipairs(lp.Backpack:GetChildren()) do
                 if t:IsA("Tool") and (t.ToolTip == "Blox Fruit" or string.sub(t.Name, -6) == " Fruit") then
@@ -11599,9 +11895,12 @@ function sigmahub()
         local raidMap = mapFolder and mapFolder:FindFirstChild("RaidMap")
         local hasRaidMapChildren = raidMap ~= nil and #raidMap:GetChildren() > 0
         local timerActive = typeof(IsRaidTimerActive) == "function" and IsRaidTimerActive()
+        local isInRaidProc = FunctionsHandler.RaidController and FunctionsHandler.RaidController:Get("IsInRaidProcess")
         local atStation = (SeaIndex == 2 and CalculateDistance(Vector3.new(-6438.73535, 250.645355, -4501.50684)) <= 800)
             or (SeaIndex == 3 and CalculateDistance(Vector3.new(-5016.0, 314.0, -2823.0)) <= 800)
-        local loadedAnchor = (not atStation and typeof(GetLoadedRaidMapAnchor) == "function") and GetLoadedRaidMapAnchor() or nil
+        local loadedAnchor = (not atStation and (timerActive or isInRaidProc) and typeof(GetLoadedRaidMapAnchor) == "function")
+            and GetLoadedRaidMapAnchor()
+            or nil
 
         local islandsList = { {}, {}, {}, {}, {} }
         local locationsFolder = workspace:FindFirstChild("_WorldOrigin")
@@ -11620,7 +11919,7 @@ function sigmahub()
                 end
             end
         end
-        if hasRaidMapChildren or timerActive then
+        if timerActive or (isInRaidProc and hasRaidMapChildren) then
             for islandIdx = 5, 1, -1 do
                 for _, candidateIsland in ipairs(islandsList[islandIdx]) do
                     if CalculateDistance(candidateIsland.Position) < 2500 then
@@ -11629,7 +11928,7 @@ function sigmahub()
                 end
             end
         end
-        if (timerActive and not atStation) or loadedAnchor then
+        if ((timerActive or isInRaidProc) and not atStation) or loadedAnchor then
             local closestIsland, closestDist = nil, 6500
             for islandIdx = 5, 1, -1 do
                 for _, candidateIsland in ipairs(islandsList[islandIdx]) do
@@ -11650,21 +11949,27 @@ function sigmahub()
         return nil
     end)
     function CheckSpecialMicrochip()
-        local character = LocalPlayer.Character
-        local backpack = LocalPlayer:FindFirstChild("Backpack")
-        if character then
-            local microchip = character:FindFirstChild("Special Microchip")
-            if microchip then
-                return microchip
+        local function findChipIn(container)
+            if not container then
+                return nil
             end
-        end
-        if backpack then
-            local microchip = backpack:FindFirstChild("Special Microchip")
-            if microchip then
-                return microchip
+            local exact = container:FindFirstChild("Special Microchip")
+            if exact then
+                return exact
             end
+            for _, item in ipairs(container:GetChildren()) do
+                if item:IsA("Tool") then
+                    local nm = string.lower(tostring(item.Name or ""))
+                    if string.find(nm, "microchip", 1, true) then
+                        return item
+                    end
+                end
+            end
+            return nil
         end
-        return nil
+        local character = LocalPlayer and LocalPlayer.Character
+        local backpack = LocalPlayer and LocalPlayer:FindFirstChild("Backpack")
+        return findChipIn(character) or findChipIn(backpack)
     end
     FunctionsHandler.RaidController:RegisterMethod("Refresh", function()
         local dataFolder = LocalPlayer:FindFirstChild("Data")
@@ -11781,6 +12086,7 @@ function sigmahub()
         return true
     end)
     FunctionsHandler.RaidController:RegisterMethod("Start", function()
+        getgenv().LoadingRaidFruit = false
         if not FunctionsHandler.RaidController:Get("CurrentChip") then
             FunctionsHandler.RaidController.Methods.RefreshRaidType:Call()
         end
@@ -11791,7 +12097,9 @@ function sigmahub()
         local timerActiveNow = typeof(IsRaidTimerActive) == "function" and IsRaidTimerActive()
         local atStationNow = (SeaIndex == 2 and CalculateDistance(Vector3.new(-6438.73535, 250.645355, -4501.50684)) <= 800)
             or (SeaIndex == 3 and CalculateDistance(Vector3.new(-5016.0, 314.0, -2823.0)) <= 800)
-        local loadedRaidAnchor = (not atStationNow and typeof(GetLoadedRaidMapAnchor) == "function") and GetLoadedRaidMapAnchor() or nil
+        local loadedRaidAnchor = (not atStationNow and (timerActiveNow or FunctionsHandler.RaidController:Get("IsInRaidProcess")) and typeof(GetLoadedRaidMapAnchor) == "function")
+            and GetLoadedRaidMapAnchor()
+            or nil
         local nearRaidMap = loadedRaidAnchor ~= nil
         if raidIslandLocation or timerActiveNow or nearRaidMap then
             FunctionsHandler.RaidController:Set("IsInRaidProcess", true)
@@ -11801,7 +12109,9 @@ function sigmahub()
             while os.clock() < waitVerifyEnd and not _G.Stop do
                 raidIslandLocation = FunctionsHandler.RaidController.Methods.GetCurrentRaidIsland:Call()
                 timerActiveNow = typeof(IsRaidTimerActive) == "function" and IsRaidTimerActive()
-                loadedRaidAnchor = (not atStationNow and typeof(GetLoadedRaidMapAnchor) == "function") and GetLoadedRaidMapAnchor() or nil
+                loadedRaidAnchor = (not atStationNow and (timerActiveNow or FunctionsHandler.RaidController:Get("IsInRaidProcess")) and typeof(GetLoadedRaidMapAnchor) == "function")
+                    and GetLoadedRaidMapAnchor()
+                    or nil
                 if raidIslandLocation or timerActiveNow or loadedRaidAnchor then
                     break
                 end
@@ -11822,19 +12132,34 @@ function sigmahub()
                 task.wait(0.5)
                 return
             end
-            -- Di chuyển đến trạm Raid theo Sea (chờ bay tới nơi)
+            -- Di chuyển đến trạm Raid theo Sea (bay liên tục tới nơi, không ngắt giữa biển)
             if SeaIndex == 2 then
-                SetTask("MainTask", "Auto Raid | Circle Island | Traveling to Station")
                 local targetCf = CFrame.new(-6438.73535, 250.645355, -4501.50684)
+                local initDist = CaculateDistance(targetCf)
+                local maxFlySec = math.max(120, math.min(260, math.ceil(initDist / 60) + 45))
                 local flyStart = os.clock()
                 repeat
-                    if not CheckIsPlayerAlive(LocalPlayer) or (typeof(IsRaidTimerActive) == "function" and IsRaidTimerActive()) or FunctionsHandler.RaidController.Methods.GetCurrentRaidIsland:Call() then
+                    if not CheckIsPlayerAlive(LocalPlayer) or (typeof(IsRaidTimerActive) == "function" and IsRaidTimerActive()) then
                         TweenController.Reset()
                         return
                     end
-                    TweenController.Create(targetCf)
+                    local curDist = CaculateDistance(targetCf)
+                    SetTask("MainTask", string.format("Auto Raid | Circle Island | Đang bay tới điểm Raid (%dm)", math.floor(curDist)))
+                    if getgenv().__KaitunSafetyPauseUntil and os.clock() < getgenv().__KaitunSafetyPauseUntil then
+                        ScriptStorage._lastTweenActiveAt = os.clock()
+                    else
+                        TweenController.Create(targetCf)
+                    end
                     task.wait(0.25)
-                until CaculateDistance(targetCf) <= 60 or (os.clock() - flyStart) > 40 or _G.Stop
+                until CaculateDistance(targetCf) <= 60 or (os.clock() - flyStart) > maxFlySec or _G.Stop
+                if _G.Stop or not CheckIsPlayerAlive(LocalPlayer) then
+                    TweenController.Reset()
+                    return
+                end
+                if CaculateDistance(targetCf) > 85 then
+                    ScriptStorage._lastTweenActiveAt = os.clock()
+                    return
+                end
             elseif SeaIndex == 3 then
                 SetTask("MainTask", "Auto Raid | Boat Castle | Entering Castle")
                 local stationCf = CFrame.new(-5016.0, 314.0, -2823.0)
@@ -11844,23 +12169,37 @@ function sigmahub()
                     end)
                     task.wait(0.8)
                 end
-                SetTask("MainTask", "Auto Raid | Boat Castle | Traveling to Station")
+                local initDist3 = CaculateDistance(stationCf)
+                local maxFlySec3 = math.max(90, math.min(200, math.ceil(initDist3 / 60) + 40))
                 local flyStart = os.clock()
                 repeat
-                    if not CheckIsPlayerAlive(LocalPlayer) or (typeof(IsRaidTimerActive) == "function" and IsRaidTimerActive()) or FunctionsHandler.RaidController.Methods.GetCurrentRaidIsland:Call() then
+                    if not CheckIsPlayerAlive(LocalPlayer) or (typeof(IsRaidTimerActive) == "function" and IsRaidTimerActive()) then
                         TweenController.Reset()
                         return
                     end
-                    TweenController.Create(stationCf)
+                    SetTask("MainTask", string.format("Auto Raid | Boat Castle | Đang bay tới điểm Raid (%dm)", math.floor(CaculateDistance(stationCf))))
+                    if getgenv().__KaitunSafetyPauseUntil and os.clock() < getgenv().__KaitunSafetyPauseUntil then
+                        ScriptStorage._lastTweenActiveAt = os.clock()
+                    else
+                        TweenController.Create(stationCf)
+                    end
                     task.wait(0.25)
-                until CaculateDistance(stationCf) <= 60 or (os.clock() - flyStart) > 45 or _G.Stop
+                until CaculateDistance(stationCf) <= 60 or (os.clock() - flyStart) > maxFlySec3 or _G.Stop
+                if _G.Stop or not CheckIsPlayerAlive(LocalPlayer) then
+                    TweenController.Reset()
+                    return
+                end
+                if CaculateDistance(stationCf) > 85 then
+                    ScriptStorage._lastTweenActiveAt = os.clock()
+                    return
+                end
             else
                 task.wait(1)
                 return
             end
 
             -- Kiểm tra lại tuyệt đối trước khi đổi trái/mua Chip: nếu đang trong Raid thì dừng ngay!
-            if (typeof(IsRaidTimerActive) == "function" and IsRaidTimerActive()) or FunctionsHandler.RaidController.Methods.GetCurrentRaidIsland:Call() then
+            if (typeof(IsRaidTimerActive) == "function" and IsRaidTimerActive()) or (FunctionsHandler.RaidController:Get("IsInRaidProcess") and FunctionsHandler.RaidController.Methods.GetCurrentRaidIsland:Call()) then
                 FunctionsHandler.RaidController:Set("IsInRaidProcess", true)
                 return
             end
@@ -11891,6 +12230,918 @@ function sigmahub()
                 local fruitCandidates = (FunctionsHandler.RaidController.Methods.GetRaidableFruits
                     and FunctionsHandler.RaidController.Methods.GetRaidableFruits:Call())
                     or {}
+                local lpRaid = LocalPlayer or game.Players.LocalPlayer
+                local function EnsureFruitEquipped(toolObj, equipTimeout)
+                    if not (lpRaid and lpRaid.Character and toolObj and toolObj.Parent) then
+                        return false
+                    end
+                    local deadline = os.clock() + (equipTimeout or 2.5)
+                    repeat
+                        if toolObj.Parent == lpRaid.Character then
+                            return true
+                        end
+                        local hum = lpRaid.Character and lpRaid.Character:FindFirstChildOfClass("Humanoid")
+                        if hum and toolObj.Parent == lpRaid:FindFirstChild("Backpack") then
+                            pcall(function()
+                                hum:EquipTool(toolObj)
+                            end)
+                        end
+                        task.wait(0.2)
+                    until toolObj.Parent == lpRaid.Character or os.clock() >= deadline or _G.Stop or not CheckIsPlayerAlive(lpRaid)
+                    return toolObj.Parent == lpRaid.Character
+                end
+
+                local function WaitForChip(timeoutSec)
+                    local deadline = os.clock() + (timeoutSec or 3.0)
+                    repeat
+                        if CheckSpecialMicrochip() then
+                            return true
+                        end
+                        task.wait(0.2)
+                    until os.clock() >= deadline or _G.Stop
+                    return CheckSpecialMicrochip() ~= nil
+                end
+
+                local function FindScientistNpcAndFlyClose()
+                    local npcAnchor = (SeaIndex == 3)
+                        and Vector3.new(-5016.0, 314.0, -2823.0)
+                        or Vector3.new(-6438.73535, 250.645355, -4501.50684)
+                    local sciNpc, sciCf = nil, nil
+                    local function isSciText(raw)
+                        local lowN = string.lower(tostring(raw or "")):gsub("Đ", "đ"):gsub("Ẩ", "ẩ"):gsub("Í", "í"):gsub("À", "à"):gsub("Ọ", "ọ")
+                        return (string.find(lowN, "mysterious", 1, true) and string.find(lowN, "scientist", 1, true))
+                            or string.find(lowN, "scientist", 1, true) ~= nil
+                            or string.find(lowN, "nhà khoa học", 1, true) ~= nil
+                            or string.find(lowN, "raidsnpc", 1, true) ~= nil
+                    end
+                    local function checkNpcModel(m, maxDist)
+                        if not (m and m:IsA("Model")) then return false end
+                        local okP, piv = pcall(function() return m:GetPivot() end)
+                        if not (okP and piv) then return false end
+                        if (piv.Position - npcAnchor).Magnitude > (maxDist or 500) then return false end
+                        if isSciText(m.Name) then
+                            sciNpc, sciCf = m, piv
+                            return true
+                        end
+                        local hum = m:FindFirstChildOfClass("Humanoid")
+                        if hum and isSciText(hum.DisplayName) then
+                            sciNpc, sciCf = m, piv
+                            return true
+                        end
+                        for _, d in ipairs(m:GetDescendants()) do
+                            if d:IsA("TextLabel") and isSciText(d.Text) then
+                                sciNpc, sciCf = m, piv
+                                return true
+                            end
+                        end
+                        return false
+                    end
+                    local wsNpcs = workspace:FindFirstChild("NPCs")
+                    if wsNpcs then
+                        local directSci = wsNpcs:FindFirstChild("Mysterious Scientist")
+                        if directSci and checkNpcModel(directSci, 700) then
+                            -- found direct workspace.NPCs["Mysterious Scientist"]
+                        else
+                            for _, m in ipairs(wsNpcs:GetChildren()) do
+                                if checkNpcModel(m, 500) then break end
+                            end
+                        end
+                    end
+                    if not sciNpc then
+                        local mapFolder = workspace:FindFirstChild("Map")
+                        local isl = (mapFolder and mapFolder:FindFirstChild(islandName)) or workspace:FindFirstChild(islandName)
+                        if isl then
+                            local islNpcs = isl:FindFirstChild("NPCs")
+                            if islNpcs then
+                                for _, m in ipairs(islNpcs:GetChildren()) do
+                                    if checkNpcModel(m, 500) then break end
+                                end
+                            else
+                                local directIslSci = isl:FindFirstChild("Mysterious Scientist", true)
+                                if directIslSci then
+                                    checkNpcModel(directIslSci, 500)
+                                end
+                            end
+                        end
+                    end
+                    if not sciCf and typeof(GetMeleeNpcCFrame) == "function" then
+                        local gCf = GetMeleeNpcCFrame("Mysterious Scientist")
+                        if gCf and (gCf.Position - npcAnchor).Magnitude <= 700 then
+                            sciCf = gCf
+                        end
+                    end
+                    if not sciNpc then
+                        local bestD = 55
+                        pcall(function()
+                            local seenMdl = {}
+                            for _, part in ipairs(workspace:GetPartBoundsInRadius(npcAnchor, 55)) do
+                                local mdl = part:FindFirstAncestorOfClass("Model")
+                                if mdl and not seenMdl[mdl] and mdl ~= (lpRaid and lpRaid.Character) then
+                                    seenMdl[mdl] = true
+                                    if mdl:FindFirstChildOfClass("Humanoid") or mdl:FindFirstChildWhichIsA("ProximityPrompt", true) then
+                                        local okP, piv = pcall(function() return mdl:GetPivot() end)
+                                        if okP and piv then
+                                            local d = (piv.Position - npcAnchor).Magnitude
+                                            if d < bestD then
+                                                bestD = d
+                                                sciNpc, sciCf = mdl, piv
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                        end)
+                    end
+                    if not sciCf then
+                        local rsNpcs = game:GetService("ReplicatedStorage"):FindFirstChild("NPCs")
+                        if rsNpcs then
+                            for _, m in ipairs(rsNpcs:GetChildren()) do
+                                if checkNpcModel(m, 600) then
+                                    sciNpc = nil
+                                    break
+                                end
+                            end
+                        end
+                    end
+                    if not sciCf then
+                        sciCf = CFrame.new(npcAnchor)
+                    end
+                    local standPos = sciCf.Position + (sciCf.LookVector * 3.5)
+                    if CaculateDistance(standPos) > 5.5 then
+                        TweenController.Reset()
+                        local flyEnd = os.clock() + 25
+                        repeat
+                            if getgenv().__KaitunSafetyPauseUntil and os.clock() < getgenv().__KaitunSafetyPauseUntil then
+                                ScriptStorage._lastTweenActiveAt = os.clock()
+                            else
+                                TweenController.Create(CFrame.new(standPos))
+                            end
+                            task.wait(0.2)
+                        until CaculateDistance(standPos) <= 5.5 or os.clock() >= flyEnd or _G.Stop or not CheckIsPlayerAlive(lpRaid)
+                    end
+                    TweenController.Reset()
+                    pcall(function()
+                        local hrp = lpRaid and lpRaid.Character and lpRaid.Character:FindFirstChild("HumanoidRootPart")
+                        if hrp and sciCf then
+                            hrp.CFrame = CFrame.lookAt(hrp.Position, Vector3.new(sciCf.Position.X, hrp.Position.Y, sciCf.Position.Z))
+                        end
+                    end)
+                    task.wait(0.15)
+                    if not sciNpc and wsNpcs then
+                        local streamedSci = wsNpcs:FindFirstChild("Mysterious Scientist")
+                        if streamedSci then
+                            sciNpc = streamedSci
+                        end
+                    end
+                    return sciNpc, sciCf
+                end
+
+                local function TryExchangeChipViaNpcUI(targetChipName, wantEquippedFruitTool, preSciNpc, preSciCf)
+                    local uiLog = "no-npc"
+                    local preferBeli = (wantEquippedFruitTool == nil)
+                    local viFold = {
+                        ["Đ"] = "đ", ["Á"] = "á", ["À"] = "à", ["Ả"] = "ả", ["Ã"] = "ã", ["Ạ"] = "ạ",
+                        ["Ă"] = "ă", ["Ắ"] = "ắ", ["Ằ"] = "ằ", ["Ẳ"] = "ẳ", ["Ẵ"] = "ẵ", ["Ặ"] = "ặ",
+                        ["Â"] = "â", ["Ấ"] = "ấ", ["Ầ"] = "ầ", ["Ẩ"] = "ẩ", ["Ẫ"] = "ẫ", ["Ậ"] = "ậ",
+                        ["É"] = "é", ["È"] = "è", ["Ẻ"] = "ẻ", ["Ẽ"] = "ẽ", ["Ẹ"] = "ẹ",
+                        ["Ê"] = "ê", ["Ế"] = "ế", ["Ề"] = "ề", ["Ể"] = "ể", ["Ễ"] = "ễ", ["Ệ"] = "ệ",
+                        ["Í"] = "í", ["Ì"] = "ì", ["Ỉ"] = "ỉ", ["Ĩ"] = "ĩ", ["Ị"] = "ị",
+                        ["Ó"] = "ó", ["Ò"] = "ò", ["Ỏ"] = "ỏ", ["Õ"] = "õ", ["Ọ"] = "ọ",
+                        ["Ô"] = "ô", ["Ố"] = "ố", ["Ồ"] = "ồ", ["Ổ"] = "ổ", ["Ỗ"] = "ỗ", ["Ộ"] = "ộ",
+                        ["Ơ"] = "ơ", ["Ớ"] = "ớ", ["Ờ"] = "ờ", ["Ở"] = "ở", ["Ỡ"] = "ỡ", ["Ợ"] = "ợ",
+                        ["Ú"] = "ú", ["Ù"] = "ù", ["Ủ"] = "ủ", ["Ũ"] = "ũ", ["Ụ"] = "ụ",
+                        ["Ư"] = "ư", ["Ứ"] = "ứ", ["Ừ"] = "ừ", ["Ử"] = "ử", ["Ữ"] = "ữ", ["Ự"] = "ự",
+                        ["Ý"] = "ý", ["Ỳ"] = "ỳ", ["Ỷ"] = "ỷ", ["Ỹ"] = "ỹ", ["Ỵ"] = "ỵ",
+                    }
+                    local function normLow(raw)
+                        local s = tostring(raw or ""):gsub("<[^>]+>", "")
+                        s = s:gsub("[%z\192-\255][\128-\191]*", function(ch)
+                            return viFold[ch] or ch
+                        end)
+                        return string.lower(s):gsub("^%s+", ""):gsub("%s+$", "")
+                    end
+                    local function isGuiVis(obj, stopAt)
+                        if not obj or not obj.Parent then return false end
+                        local cur = obj
+                        while cur and cur ~= stopAt do
+                            if cur:IsA("GuiObject") and not cur.Visible then
+                                return false
+                            elseif (cur:IsA("ScreenGui") or cur:IsA("BillboardGui") or cur:IsA("SurfaceGui")) and not cur.Enabled then
+                                return false
+                            elseif cur:IsA("PlayerGui") or cur.Name == "CoreGui" or cur == workspace then
+                                break
+                            end
+                            cur = cur.Parent
+                        end
+                        if obj:IsA("GuiObject") and not obj:FindFirstAncestorOfClass("BillboardGui") then
+                            local sz = obj.AbsoluteSize
+                            if sz.X < 2 or sz.Y < 2 then return false end
+                        end
+                        return true
+                    end
+                    local function readLabelBoth(lbl)
+                        local ct, pt = "", ""
+                        pcall(function() ct = lbl.ContentText end)
+                        pcall(function() pt = lbl.Text end)
+                        ct = type(ct) == "string" and ct:gsub("<[^>]+>", "") or ""
+                        pt = type(pt) == "string" and pt:gsub("<[^>]+>", "") or ""
+                        if ct ~= "" and pt ~= "" and ct ~= pt then
+                            return ct .. " " .. pt
+                        end
+                        return (ct ~= "" and ct) or pt
+                    end
+                    local function readBtnTxt(obj)
+                        if not obj then return "" end
+                        local parts = {}
+                        if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
+                            local t = readLabelBoth(obj)
+                            if t ~= "" then table.insert(parts, t) end
+                        end
+                        for _, d in ipairs(obj:GetDescendants()) do
+                            if (d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox")) and d.Visible then
+                                local t = readLabelBoth(d)
+                                if t ~= "" then table.insert(parts, t) end
+                            end
+                        end
+                        return table.concat(parts, " ")
+                    end
+                    local function isHoldingFruitTool()
+                        local ch = lpRaid and lpRaid.Character
+                        if not ch then return false end
+                        for _, item in ipairs(ch:GetChildren()) do
+                            if item:IsA("Tool") and (item.ToolTip == "Blox Fruit" or string.sub(item.Name, -6) == " Fruit") then
+                                return true
+                            end
+                        end
+                        return false
+                    end
+                    local function unequipHeldFruitSafe()
+                        local ch = lpRaid and lpRaid.Character
+                        local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+                        if hum and isHoldingFruitTool() then
+                            pcall(function() hum:UnequipTools() end)
+                            task.wait(0.1)
+                        end
+                    end
+                    local function tapScreenPoint(cx, cy)
+                        unequipHeldFruitSafe()
+                        pcall(function()
+                            local vim = game:GetService("VirtualInputManager")
+                            vim:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
+                            task.wait(0.04)
+                            vim:SendMouseButtonEvent(cx, cy, 0, false, game, 1)
+                            pcall(function()
+                                vim:SendTouchEvent(0, 0, cx, cy)
+                                task.wait(0.04)
+                                vim:SendTouchEvent(0, 2, cx, cy)
+                            end)
+                        end)
+                    end
+                    local function fireObjectSignals(targetObj, forceInput)
+                        local fired = false
+                        local sigOrder = forceInput
+                            and { "MouseButton1Down", "MouseButton1Up", "MouseButton1Click", "Activated", "TouchTap", "InputBegan" }
+                            or { "MouseButton1Click", "Activated", "MouseButton1Down", "MouseButton1Up", "TouchTap" }
+                        pcall(function()
+                            if typeof(getconnections) == "function" then
+                                for _, sigName in ipairs(sigOrder) do
+                                    local okS, sig = pcall(function() return targetObj[sigName] end)
+                                    if okS and sig then
+                                        local conns = getconnections(sig)
+                                        if conns and #conns > 0 then
+                                            for _, conn in ipairs(conns) do
+                                                pcall(function()
+                                                    if sigName == "InputBegan" then
+                                                        conn:Fire({ UserInputType = Enum.UserInputType.MouseButton1, UserInputState = Enum.UserInputState.Begin }, false)
+                                                    elseif conn.Fire then
+                                                        conn:Fire()
+                                                    end
+                                                    fired = true
+                                                end)
+                                            end
+                                            if fired and not forceInput then break end
+                                        end
+                                    end
+                                end
+                            end
+                        end)
+                        if (not fired or forceInput) and targetObj:IsA("GuiButton") and typeof(firesignal) == "function" then
+                            pcall(function() firesignal(targetObj.Activated); fired = true end)
+                            pcall(function() firesignal(targetObj.MouseButton1Click); fired = true end)
+                            if forceInput then
+                                pcall(function() firesignal(targetObj.MouseButton1Down) end)
+                                pcall(function() firesignal(targetObj.MouseButton1Up) end)
+                                pcall(function() if targetObj.TouchTap then firesignal(targetObj.TouchTap) end end)
+                            end
+                        end
+                        return fired
+                    end
+                    local function clickGuiBtn(btn, forceInput, allowTapWhenHoldingFruit)
+                        if not btn or not btn.Parent or not isGuiVis(btn) then return false end
+                        local fired = fireObjectSignals(btn, forceInput)
+                        if not fired and btn.Parent and btn.Parent:IsA("GuiObject") then
+                            if fireObjectSignals(btn.Parent, forceInput) then
+                                fired = true
+                            end
+                        end
+                        if not fired or (forceInput and (allowTapWhenHoldingFruit or not isHoldingFruitTool())) or not btn:IsA("GuiButton") then
+                            pcall(function()
+                                local bb = btn:FindFirstAncestorOfClass("BillboardGui")
+                                if bb then
+                                    local cam = workspace.CurrentCamera
+                                    local ad = bb.Adornee or bb.Parent
+                                    local pos = nil
+                                    if ad and ad:IsA("BasePart") then pos = ad.Position
+                                    elseif ad and ad:IsA("Attachment") then pos = ad.WorldPosition
+                                    elseif ad and ad:IsA("Model") then
+                                        local okP, piv = pcall(function() return ad:GetPivot() end)
+                                        pos = okP and piv and piv.Position
+                                    end
+                                    if cam and pos then
+                                        local offPos = pos + (bb.StudsOffsetWorldSpace or Vector3.new(0, 0, 0)) + Vector3.new(0, (bb.StudsOffset and bb.StudsOffset.Y or 0), 0)
+                                        local vp, onScreen = cam:WorldToViewportPoint(offPos)
+                                        if onScreen then tapScreenPoint(vp.X, vp.Y) end
+                                        local vp2, on2 = cam:WorldToViewportPoint(pos)
+                                        if on2 and math.abs(vp2.Y - vp.Y) > 12 then tapScreenPoint(vp2.X, vp2.Y) end
+                                    end
+                                    return
+                                end
+                                local pos = btn.AbsolutePosition
+                                local sz = btn.AbsoluteSize
+                                if sz.X >= 2 and sz.Y >= 2 then
+                                    local sg = btn:FindFirstAncestorOfClass("ScreenGui")
+                                    local addInset = 0
+                                    if sg and not sg.IgnoreGuiInset then
+                                        local okIn, inset = pcall(function() return game:GetService("GuiService"):GetGuiInset() end)
+                                        addInset = (okIn and inset and inset.Y) or 0
+                                    end
+                                    tapScreenPoint(pos.X + sz.X * 0.5, pos.Y + sz.Y * 0.5 + addInset)
+                                end
+                            end)
+                        end
+                        return true
+                    end
+
+                    local sciNpc, sciCf = preSciNpc, preSciCf
+                    if not sciCf then
+                        sciNpc, sciCf = FindScientistNpcAndFlyClose()
+                    end
+
+                    local pg = lpRaid and lpRaid:FindFirstChild("PlayerGui")
+                    if not pg then
+                        return false, "no-pg"
+                    end
+
+                    local knownVisibleSet = {}
+                    pcall(function()
+                        for _, child in ipairs(pg:GetChildren()) do
+                            if (child:IsA("GuiObject") or child:IsA("ScreenGui")) and isGuiVis(child) then
+                                knownVisibleSet[child] = true
+                            end
+                        end
+                        local mainG = pg:FindFirstChild("Main")
+                        if mainG then
+                            for _, child in ipairs(mainG:GetChildren()) do
+                                if child:IsA("GuiObject") and isGuiVis(child) then
+                                    knownVisibleSet[child] = true
+                                end
+                            end
+                        end
+                    end)
+
+                    local function isIgnoredGuiName(obj)
+                        local fullNm = string.lower(obj:GetFullName())
+                        return string.find(fullNm, "nataov", 1, true)
+                            or string.find(fullNm, "proxylib", 1, true)
+                            or string.find(fullNm, "notification", 1, true)
+                            or string.find(fullNm, "topbar", 1, true)
+                            or string.find(fullNm, "chat", 1, true)
+                            or string.find(fullNm, "backpack", 1, true)
+                    end
+
+                    local function hasWordToken(haystack, word)
+                        return string.find(" " .. haystack .. " ", "[%s%p]" .. word .. "[%s%p]") ~= nil
+                    end
+                    local function isFruitActionPromptGui(g)
+                        local fullTxt = normLow(readBtnTxt(g))
+                        if string.find(fullTxt, "raid", 1, true)
+                            or string.find(fullTxt, "microchip", 1, true)
+                            or string.find(fullTxt, "scientist", 1, true)
+                        then
+                            return false
+                        end
+                        local hasEat = hasWordToken(fullTxt, "eat")
+                            or string.find(fullTxt, "ăn trái", 1, true) ~= nil
+                            or fullTxt == "ăn"
+                            or string.find(fullTxt, "replace your", 1, true) ~= nil
+                        local hasDropOrStore = hasWordToken(fullTxt, "drop")
+                            or hasWordToken(fullTxt, "store")
+                            or string.find(fullTxt, "thả", 1, true) ~= nil
+                            or string.find(fullTxt, "cất", 1, true) ~= nil
+                        return hasEat and (hasDropOrStore or string.find(fullTxt, "fruit", 1, true) ~= nil or string.find(fullTxt, "trái", 1, true) ~= nil)
+                    end
+
+                    local _lastRaidGuiScanAt = 0
+                    local _cachedRaidGui, _cachedRaidGuiKind = nil, nil
+                    local function isMainDialogueOpenFast()
+                        local mainGui = pg:FindFirstChild("Main")
+                        local dlg = mainGui and mainGui:FindFirstChild("Dialogue")
+                        if dlg and isGuiVis(dlg) and not isFruitActionPromptGui(dlg) then
+                            return dlg
+                        end
+                        return nil
+                    end
+                    local function findRaidOrDialogueGui(forceRefresh)
+                        local fastDlg = isMainDialogueOpenFast()
+                        if fastDlg then
+                            return fastDlg, "dialogue"
+                        end
+                        local nowScan = os.clock()
+                        if not forceRefresh and (nowScan - _lastRaidGuiScanAt) < 0.25 then
+                            if _cachedRaidGui and _cachedRaidGui.Parent and isGuiVis(_cachedRaidGui) then
+                                return _cachedRaidGui, _cachedRaidGuiKind
+                            end
+                            return nil, nil
+                        end
+                        _lastRaidGuiScanAt = nowScan
+                        _cachedRaidGui, _cachedRaidGuiKind = nil, nil
+
+                        -- Chi quet cac child cap 1 cua PlayerGui va Main (khong quet O(N^2) toan PlayerGui)
+                        local rootsToCheck = {}
+                        for _, child in ipairs(pg:GetChildren()) do
+                            if (child:IsA("ScreenGui") or child:IsA("GuiObject")) and not isIgnoredGuiName(child) then
+                                table.insert(rootsToCheck, child)
+                            end
+                        end
+                        local mainGui = pg:FindFirstChild("Main")
+                        if mainGui then
+                            for _, child in ipairs(mainGui:GetChildren()) do
+                                if child:IsA("GuiObject") and not isIgnoredGuiName(child) then
+                                    table.insert(rootsToCheck, child)
+                                end
+                            end
+                        end
+
+                        for _, g in ipairs(rootsToCheck) do
+                            if isGuiVis(g) and not isFruitActionPromptGui(g) then
+                                local gName = string.lower(tostring(g.Name or ""))
+                                if string.find(gName, "raid", 1, true)
+                                    or string.find(gName, "microchip", 1, true)
+                                    or string.find(gName, "chip", 1, true)
+                                    or string.find(gName, "scientist", 1, true)
+                                    or gName == "dialogue"
+                                then
+                                    if g:FindFirstChildWhichIsA("GuiButton", true) then
+                                        _cachedRaidGui, _cachedRaidGuiKind = g, g.Name
+                                        return g, g.Name
+                                    end
+                                end
+                            end
+                        end
+
+                        for _, g in ipairs(rootsToCheck) do
+                            if not knownVisibleSet[g] and isGuiVis(g) and not isFruitActionPromptGui(g) then
+                                local hasOpt = g:FindFirstChild("Option1", true) or g:FindFirstChild("Cancel", true)
+                                if hasOpt and isGuiVis(hasOpt, g) then
+                                    _cachedRaidGui, _cachedRaidGuiKind = g, "new:" .. g.Name
+                                    return g, _cachedRaidGuiKind
+                                end
+                                local scannedBtns = 0
+                                for _, b in ipairs(g:GetDescendants()) do
+                                    if b:IsA("GuiButton") and isGuiVis(b, g) then
+                                        scannedBtns = scannedBtns + 1
+                                        local bLow = normLow(readBtnTxt(b))
+                                        if string.find(bLow, "raid", 1, true)
+                                            or string.find(bLow, "tập kích", 1, true)
+                                            or string.find(bLow, "tap kich", 1, true)
+                                            or string.find(bLow, "chip", 1, true)
+                                            or string.find(bLow, "vi mạch", 1, true)
+                                            or string.find(bLow, "microchip", 1, true)
+                                            or string.find(bLow, "flame", 1, true)
+                                            or string.find(bLow, "ngọn lửa", 1, true)
+                                            or string.find(bLow, "100,000", 1, true)
+                                            or string.find(bLow, "100.000", 1, true)
+                                            or string.find(bLow, "exchange", 1, true)
+                                        then
+                                            _cachedRaidGui, _cachedRaidGuiKind = g, "new:" .. g.Name
+                                            return g, _cachedRaidGuiKind
+                                        end
+                                        if scannedBtns >= 25 then
+                                            break
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                        return nil, nil
+                    end
+
+                    local function firePromptFull(d)
+                        pcall(function()
+                            d.Enabled = true
+                            d.HoldDuration = 0
+                            d.RequiresLineOfSight = false
+                            d.ClickablePrompt = true
+                            if (d.MaxActivationDistance or 0) < 25 then
+                                d.MaxActivationDistance = 25
+                            end
+                        end)
+                        if typeof(fireproximityprompt) == "function" then
+                            pcall(fireproximityprompt, d)
+                            pcall(fireproximityprompt, d, 0)
+                            pcall(fireproximityprompt, d, 1)
+                        end
+                        if typeof(firesignal) == "function" then
+                            pcall(function() firesignal(d.Triggered, lpRaid) end)
+                        end
+                        pcall(function()
+                            d:InputHoldBegin()
+                            task.wait(0.15)
+                            d:InputHoldEnd()
+                        end)
+                    end
+
+                    local function alignCameraToScientist()
+                        pcall(function()
+                            local cam = workspace.CurrentCamera
+                            local targetPart = sciNpc and (sciNpc:FindFirstChild("UpperTorso") or sciNpc:FindFirstChild("Torso") or sciNpc:FindFirstChild("HumanoidRootPart") or sciNpc:FindFirstChild("Head"))
+                            local worldPos = (targetPart and targetPart.Position) or (sciCf.Position + Vector3.new(0, 1.5, 0))
+                            if cam and worldPos then
+                                local vp, onScreen = cam:WorldToViewportPoint(worldPos)
+                                local vpSize = cam.ViewportSize
+                                if not onScreen or vp.X <= 40 or vp.X >= (vpSize.X - 40) or vp.Y <= 75 or vp.Y >= (vpSize.Y - 75) then
+                                    local camFrom = worldPos + Vector3.new(0, 4, 10)
+                                    cam.CFrame = CFrame.lookAt(camFrom, worldPos)
+                                    task.wait(0.05)
+                                end
+                            end
+                        end)
+                    end
+
+                    local function isInteractText(tx)
+                        return string.find(tx, "tương tác", 1, true) ~= nil
+                            or string.find(tx, "interact", 1, true) ~= nil
+                            or tx == "talk"
+                            or tx == "nói chuyện"
+                            or tx == "trò chuyện"
+                    end
+
+                    local function triggerScientistInteract()
+                        -- Cất trái tạm khi mở hội thoại NPC để tránh bấm nhầm Eat trái
+                        unequipHeldFruitSafe()
+                        -- Căn camera nhìn vào Scientist TRƯỚC để WorldToViewportPoint luôn onScreen=true
+                        alignCameraToScientist()
+                        local myHrp = lpRaid and lpRaid.Character and lpRaid.Character:FindFirstChild("HumanoidRootPart")
+                        local function tryClickBillboard(bb)
+                            if not (bb and bb:IsA("BillboardGui") and bb.Enabled) then return false end
+                            local ad = bb.Adornee or bb.Parent
+                            local nearSci = false
+                            local bbTxt = normLow(readBtnTxt(bb))
+                            if isInteractText(bbTxt) then
+                                nearSci = true
+                            elseif ad then
+                                if sciNpc and (ad == sciNpc or ad:IsDescendantOf(sciNpc)) then
+                                    nearSci = true
+                                elseif ad:IsA("BasePart") and (ad.Position - sciCf.Position).Magnitude <= 30 then
+                                    nearSci = true
+                                elseif ad:IsA("Attachment") and (ad.WorldPosition - sciCf.Position).Magnitude <= 30 then
+                                    nearSci = true
+                                elseif ad:IsA("Model") then
+                                    local okAd, adPiv = pcall(function() return ad:GetPivot() end)
+                                    if okAd and adPiv and (adPiv.Position - sciCf.Position).Magnitude <= 30 then
+                                        nearSci = true
+                                    end
+                                end
+                            end
+                            if not nearSci then return false end
+                            local clickedAny = false
+                            for _, sub in ipairs(bb:GetDescendants()) do
+                                if sub:IsA("GuiButton") and isGuiVis(sub, bb) then
+                                    clickGuiBtn(sub, true, true)
+                                    clickedAny = true
+                                elseif sub:IsA("TextLabel") and isGuiVis(sub, bb) then
+                                    if isInteractText(normLow(readLabelBoth(sub))) then
+                                        clickGuiBtn(sub, true, true)
+                                        clickedAny = true
+                                    end
+                                end
+                            end
+                            return clickedAny
+                        end
+                        local function scanObjInteractions(obj)
+                            if not obj then return false end
+                            for _, d in ipairs(obj:GetDescendants()) do
+                                if d:IsA("ProximityPrompt") then
+                                    firePromptFull(d)
+                                    if isMainDialogueOpenFast() then return true end
+                                elseif d:IsA("BillboardGui") then
+                                    tryClickBillboard(d)
+                                    if isMainDialogueOpenFast() then return true end
+                                elseif d:IsA("ClickDetector") and typeof(fireclickdetector) == "function" then
+                                    pcall(fireclickdetector, d)
+                                    pcall(fireclickdetector, d, 0)
+                                elseif d:IsA("TouchTransmitter") and myHrp and d.Parent and d.Parent:IsA("BasePart") and typeof(firetouchinterest) == "function" then
+                                    pcall(firetouchinterest, myHrp, d.Parent, 0)
+                                    pcall(firetouchinterest, myHrp, d.Parent, 1)
+                                end
+                            end
+                            return false
+                        end
+                        if sciNpc and scanObjInteractions(sciNpc) then return end
+                        pcall(function()
+                            for _, part in ipairs(workspace:GetPartBoundsInRadius(sciCf.Position, 22)) do
+                                if scanObjInteractions(part) then return end
+                            end
+                        end)
+                        if findRaidOrDialogueGui(true) then return end
+
+                        local function scanUiPromptRoot(rootGui, matchOnly)
+                            if not rootGui then return end
+                            for _, d in ipairs(rootGui:GetDescendants()) do
+                                if isMainDialogueOpenFast() then return end
+                                if d:IsA("ProximityPrompt") then
+                                    firePromptFull(d)
+                                elseif d:IsA("BillboardGui") and d.Enabled then
+                                    tryClickBillboard(d)
+                                elseif d:IsA("GuiButton") and isGuiVis(d) and not isIgnoredGuiName(d) then
+                                    local tx = normLow(readBtnTxt(d))
+                                    local nm = string.lower(tostring(d.Name or ""))
+                                    if not matchOnly or isInteractText(tx) or string.find(nm, "interact", 1, true) or string.find(nm, "prompt", 1, true) then
+                                        clickGuiBtn(d, true, true)
+                                    end
+                                elseif matchOnly and d:IsA("TextLabel") and isGuiVis(d) and not isIgnoredGuiName(d) then
+                                    if isInteractText(normLow(readLabelBoth(d))) then
+                                        local anc = d:FindFirstAncestorWhichIsA("GuiButton")
+                                        if anc and isGuiVis(anc) then
+                                            clickGuiBtn(anc, true, true)
+                                        else
+                                            clickGuiBtn(d, true, true)
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                        pcall(function() scanUiPromptRoot(pg:FindFirstChild("ProximityPrompts"), false) end)
+                        if findRaidOrDialogueGui(true) then return end
+                        pcall(function() scanUiPromptRoot(game:GetService("CoreGui"):FindFirstChild("ProximityPrompts"), false) end)
+                        if findRaidOrDialogueGui(true) then return end
+
+                        pcall(function()
+                            local vim = game:GetService("VirtualInputManager")
+                            vim:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+                            task.wait(0.08)
+                            vim:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+                        end)
+                        if not findRaidOrDialogueGui() then
+                            pcall(function()
+                                local cam = workspace.CurrentCamera
+                                local targetPart = sciNpc and (sciNpc:FindFirstChild("UpperTorso") or sciNpc:FindFirstChild("Torso") or sciNpc:FindFirstChild("HumanoidRootPart") or sciNpc:FindFirstChild("Head"))
+                                local worldPos = (targetPart and targetPart.Position) or (sciCf.Position + Vector3.new(0, 1.5, 0))
+                                if cam and worldPos then
+                                    local vp, onScreen = cam:WorldToViewportPoint(worldPos)
+                                    local vpSize = cam.ViewportSize
+                                    if onScreen and vp.X > 20 and vp.X < (vpSize.X - 20) and vp.Y > 40 and vp.Y < (vpSize.Y - 40) then
+                                        tapScreenPoint(vp.X, vp.Y)
+                                    end
+                                end
+                            end)
+                        end
+                    end
+
+                    local chipLower = string.lower(tostring(targetChipName or "flame"))
+                    local chipVnAliases = {
+                        ["flame"] = { "flame", "ngọn lửa", "lửa", "hỏa" },
+                        ["ice"] = { "ice", "băng giá", "băng" },
+                        ["quake"] = { "quake", "chấn động", "rung chuyển", "động đất" },
+                        ["light"] = { "light", "ánh sáng" },
+                        ["dark"] = { "dark", "bóng tối", "tối" },
+                        ["spider"] = { "spider", "tơ nhện", "nhện" },
+                        ["rumble"] = { "rumble", "sấm sét", "sét", "lôi" },
+                        ["magma"] = { "magma", "dung nham", "nham thạch" },
+                        ["buddha"] = { "buddha", "phật tổ", "phật" },
+                        ["sand"] = { "sand", "cát", "sa mạc" },
+                        ["phoenix"] = { "phoenix", "phượng hoàng" },
+                        ["dough"] = { "dough", "bột", "bánh", "mochi" },
+                    }
+                    local chipMatchWords = chipVnAliases[chipLower] or { chipLower }
+
+                    local function isBlockedBtn(txtLow, nameLow)
+                        local blocked = {
+                            "admin", "quản trị", "năng lực", "nang luc", "research", "nghiên cứu",
+                            "cancel", "hủy", "nevermind", "bỏ qua", "bo qua", "close", "đóng",
+                            "awaken", "thức tỉnh", "advanced", "nâng cao", "đã khóa", "da khoa", "bị khóa", "locked",
+                            "leave", "thoát", "back", "quay lại", "nâng cấp", "upgrade",
+                            "hầm ngục", "dungeon", "consume", "replace", "thay thế",
+                        }
+                        for _, kw in ipairs(blocked) do
+                            if string.find(txtLow, kw, 1, true) or string.find(nameLow, kw, 1, true) then
+                                return true
+                            end
+                        end
+                        local exactOrWordBlocked = { "eat", "drop", "store", "ăn", "vứt", "thả", "cất" }
+                        for _, kw in ipairs(exactOrWordBlocked) do
+                            if txtLow == kw or nameLow == kw or hasWordToken(txtLow, kw) or hasWordToken(nameLow, kw) then
+                                return true
+                            end
+                        end
+                        if txtLow == "no" or txtLow == "không" or txtLow == "x" then
+                            return true
+                        end
+                        return false
+                    end
+
+                    local clickedLabels = {}
+                    local function scoreRaidUiBtn(btn, hasUnclickedChipOrCat)
+                        local txtLow = normLow(readBtnTxt(btn))
+                        local nameLow = string.lower(tostring(btn.Name or ""))
+                        if txtLow == "" and not string.find(nameLow, "option", 1, true) then
+                            return -1, txtLow, false
+                        end
+                        if isBlockedBtn(txtLow, nameLow) then
+                            return -1, txtLow, false
+                        end
+                        local pCat = {
+                            "tập kích", "tap kich", "thường", "bình thường", "cơ bản", "vi mạch",
+                            "normal", "basic", "microchip", "raids", "raid", "chip",
+                        }
+                        for _, kw in ipairs(pCat) do
+                            if txtLow == kw or string.find(txtLow, kw, 1, true) then
+                                if not string.find(txtLow, "buy", 1, true) and not string.find(txtLow, "mua", 1, true) and not string.find(txtLow, "trade", 1, true) and not string.find(txtLow, "đổi", 1, true) then
+                                    return clickedLabels[txtLow] and 25 or 95, txtLow, false
+                                end
+                            end
+                        end
+                        for _, cw in ipairs(chipMatchWords) do
+                            if cw ~= "" and (txtLow == cw or string.find(txtLow, cw, 1, true)) then
+                                return clickedLabels[txtLow] and 20 or 110, txtLow, true
+                            end
+                        end
+                        if chipLower ~= "flame" and (txtLow == "flame" or string.find(txtLow, "flame", 1, true) or string.find(txtLow, "ngọn lửa", 1, true) or string.find(txtLow, "lửa", 1, true)) then
+                            return clickedLabels[txtLow] and 15 or 30, txtLow, true
+                        end
+                        local pFruit = {
+                            "physical fruit", "pay with fruit", "use fruit", "trái vật lý", "dùng trái",
+                            "trả bằng trái", "trái ác quỷ", "trái blox", "đổi trái", "đổi bằng trái",
+                            "trao đổi", "miễn phí", "free", "trade", "đổi", "exchange",
+                        }
+                        local isExactFruitPay = (txtLow == "fruit" or txtLow == "trái" or txtLow == "1 fruit" or txtLow == "1 trái")
+                        local pBeli = { "100,000", "100.000", "$100", "100k", "beli", "money", "tiền" }
+                        if preferBeli then
+                            for _, kw in ipairs(pBeli) do
+                                if txtLow == kw or string.find(txtLow, kw, 1, true) then
+                                    return hasUnclickedChipOrCat and 62 or 128, txtLow, false
+                                end
+                            end
+                            if isExactFruitPay then
+                                return 22, txtLow, false
+                            end
+                            for _, kw in ipairs(pFruit) do
+                                if txtLow == kw or string.find(txtLow, kw, 1, true) then
+                                    return 22, txtLow, false
+                                end
+                            end
+                        else
+                            if isExactFruitPay then
+                                return hasUnclickedChipOrCat and 62 or 128, txtLow, true
+                            end
+                            for _, kw in ipairs(pFruit) do
+                                if txtLow == kw or string.find(txtLow, kw, 1, true) then
+                                    return hasUnclickedChipOrCat and 62 or 128, txtLow, true
+                                end
+                            end
+                            for _, kw in ipairs(pBeli) do
+                                if txtLow == kw or string.find(txtLow, kw, 1, true) then
+                                    return 22, txtLow, false
+                                end
+                            end
+                        end
+                        if txtLow == "next" or txtLow == "tiếp theo" or txtLow == "tiếp" then
+                            return clickedLabels[txtLow] and 35 or 65, txtLow, false
+                        end
+                        local p1 = {
+                            "yes", "có", "đồng ý", "vâng", "được", "chắc chắn", "buy", "mua", "purchase",
+                            "confirm", "xác nhận", "accept", "chấp nhận", "create", "tạo", "chế tạo",
+                            "select", "chọn", "pay", "trả", "sure", "ok", "okay", "alright",
+                            "continue", "tiếp tục", "tiến hành", "talk", "nói chuyện",
+                        }
+                        for _, kw in ipairs(p1) do
+                            if txtLow == kw or string.find(txtLow, kw, 1, true) then
+                                return hasUnclickedChipOrCat and 55 or 105, txtLow, true
+                            end
+                        end
+                        if nameLow == "option1" or nameLow == "option2" then
+                            return (nameLow == "option1") and 40 or 35, txtLow, false
+                        end
+                        return -1, txtLow, false
+                    end
+
+                    local uiDeadline = os.clock() + 7.5
+                    local clicks = 0
+                    local openedOnce = false
+                    local clickHistory = {}
+                    while os.clock() < uiDeadline and clicks < 12 and not _G.Stop do
+                        if CheckSpecialMicrochip() then
+                            uiLog = "ok-ui"
+                            break
+                        end
+                        local activeGui, guiKind = findRaidOrDialogueGui()
+                        if not activeGui then
+                            triggerScientistInteract()
+                            uiLog = openedOnce and ("closed(" .. table.concat(clickHistory, ">") .. ")") or "no-gui"
+                            local waitOpenEnd = os.clock() + 0.6
+                            repeat
+                                task.wait(0.2)
+                            until findRaidOrDialogueGui(false) ~= nil or os.clock() >= waitOpenEnd or _G.Stop
+                        else
+                            openedOnce = true
+                            local visBtns = {}
+                            local hasUnclickedChipOrCat = false
+                            local seenTxt = {}
+                            for _, desc in ipairs(activeGui:GetDescendants()) do
+                                if desc:IsA("GuiButton") and isGuiVis(desc, activeGui) then
+                                    table.insert(visBtns, desc)
+                                    local tl = normLow(readBtnTxt(desc))
+                                    local nl = string.lower(tostring(desc.Name or ""))
+                                    if #seenTxt < 6 then
+                                        table.insert(seenTxt, (tl ~= "" and tl or ("#" .. nl)))
+                                    end
+                                    if not isBlockedBtn(tl, nl) and not clickedLabels[tl] then
+                                        local isChipOpt = false
+                                        for _, cw in ipairs(chipMatchWords) do
+                                            if cw ~= "" and string.find(tl, cw, 1, true) then
+                                                isChipOpt = true
+                                                break
+                                            end
+                                        end
+                                        if isChipOpt
+                                            or tl == "normal" or tl == "thường" or tl == "bình thường"
+                                            or tl == "tập kích" or tl == "tap kich" or tl == "raids" or tl == "raid"
+                                        then
+                                            hasUnclickedChipOrCat = true
+                                        end
+                                    end
+                                end
+                            end
+                            local prevSig = table.concat(seenTxt, "|")
+                            local bestBtn, bestScore, bestTxt, bestHoldFruit = nil, -1, "", false
+                            for _, desc in ipairs(visBtns) do
+                                local sc, t, holdF = scoreRaidUiBtn(desc, hasUnclickedChipOrCat)
+                                if sc > bestScore then
+                                    bestScore = sc
+                                    bestBtn = desc
+                                    bestTxt = t
+                                    bestHoldFruit = holdF
+                                end
+                            end
+                            if bestBtn then
+                                clicks = clicks + 1
+                                local wasAlreadyClicked = (bestTxt ~= "" and clickedLabels[bestTxt] == true)
+                                if bestTxt ~= "" then
+                                    clickedLabels[bestTxt] = true
+                                    table.insert(clickHistory, bestTxt)
+                                end
+                                if wantEquippedFruitTool and wantEquippedFruitTool.Parent and bestHoldFruit then
+                                    EnsureFruitEquipped(wantEquippedFruitTool, 0.8)
+                                end
+                                uiLog = tostring(guiKind) .. ":" .. table.concat(clickHistory, ">")
+                                -- Lần đầu dùng click đơn để không nhảy cóc trang Main.Dialogue; nếu trang chưa đổi mới dùng full input
+                                clickGuiBtn(bestBtn, wasAlreadyClicked, false)
+                                local waitTransEnd = os.clock() + 0.85
+                                repeat
+                                    task.wait(0.2)
+                                    if CheckSpecialMicrochip() then break end
+                                    local gNow = findRaidOrDialogueGui(false)
+                                    if not gNow or gNow ~= activeGui then break end
+                                    local curSeen = {}
+                                    for _, d2 in ipairs(gNow:GetDescendants()) do
+                                        if d2:IsA("GuiButton") and isGuiVis(d2, gNow) then
+                                            local tl2 = normLow(readBtnTxt(d2))
+                                            local nl2 = string.lower(tostring(d2.Name or ""))
+                                            if #curSeen < 6 then
+                                                table.insert(curSeen, (tl2 ~= "" and tl2 or ("#" .. nl2)))
+                                            end
+                                        end
+                                    end
+                                    if table.concat(curSeen, "|") ~= prevSig then break end
+                                until os.clock() >= waitTransEnd or _G.Stop
+                            else
+                                uiLog = tostring(guiKind) .. "[" .. prevSig .. "]"
+                                task.wait(0.35)
+                            end
+                        end
+                    end
+
+                    local mainGui = pg:FindFirstChild("Main")
+                    local dlg = mainGui and mainGui:FindFirstChild("Dialogue")
+                    if dlg and isGuiVis(dlg) then
+                        local cancelBtn = dlg:FindFirstChild("Cancel", true)
+                        if cancelBtn and cancelBtn:IsA("GuiButton") then
+                            clickGuiBtn(cancelBtn, false, false)
+                        end
+                    end
+                    return CheckSpecialMicrochip() ~= nil, uiLog
+                end
+
                 if #fruitCandidates > 0 then
                     -- 🍉 LẤY ĐÚNG 1 TRÁI CẤP THẤP CÓ TRONG RƯƠNG (TỪ THẤP ĐẾN CAO) ĐỂ ĐỔI CHIP RAID
                     local aliasMap = {
@@ -11974,18 +13225,23 @@ function sigmahub()
                             return false
                         end
 
-                        local function FindFruitToolInPlayer()
+                        local function HasEatHandle(tool)
+                            local h = tool and tool:FindFirstChild("Handle")
+                            return h ~= nil and h:FindFirstChild("Eat") ~= nil
+                        end
+
+                        local function FindFruitToolInPlayer(requireEatHandle)
                             local lp = game.Players.LocalPlayer
-                            if lp and lp.Character then
-                                for _, tool in ipairs(lp.Character:GetChildren()) do
-                                    if IsTargetFruitTool(tool) then
-                                        return tool
-                                    end
-                                end
-                            end
+                            local containers = {}
                             if lp and lp:FindFirstChild("Backpack") then
-                                for _, tool in ipairs(lp.Backpack:GetChildren()) do
-                                    if IsTargetFruitTool(tool) then
+                                table.insert(containers, lp.Backpack)
+                            end
+                            if lp and lp.Character then
+                                table.insert(containers, lp.Character)
+                            end
+                            for _, box in ipairs(containers) do
+                                for _, tool in ipairs(box:GetChildren()) do
+                                    if IsTargetFruitTool(tool) and (not requireEatHandle or HasEatHandle(tool)) then
                                         return tool
                                     end
                                 end
@@ -11996,17 +13252,17 @@ function sigmahub()
                         local function WaitForLoadedFruit(timeoutSec)
                             local tEnd = os.clock() + (timeoutSec or 3.5)
                             repeat
-                                local found = FindFruitToolInPlayer()
-                                if found then
-                                    return found
+                                local ready = FindFruitToolInPlayer(true)
+                                if ready then
+                                    return ready
                                 end
                                 task.wait(0.15)
                             until os.clock() >= tEnd or _G.Stop or not CheckIsPlayerAlive(LocalPlayer)
-                            return FindFruitToolInPlayer()
+                            return FindFruitToolInPlayer(true) or FindFruitToolInPlayer(false)
                         end
 
                         -- Nếu trái đang trong rương lưu trữ (chưa phải tool vật lý trên người), unstore đúng trái đó ra
-                        if not raidableFruit.IsPhysical and not FindFruitToolInPlayer() then
+                        if not raidableFruit.IsPhysical and not FindFruitToolInPlayer(true) then
                             pcall(function()
                                 Remotes.CommF_:InvokeServer("LoadFruit", loadFruitId)
                             end)
@@ -12016,7 +13272,7 @@ function sigmahub()
                                 end)
                                 WaitForLoadedFruit(2.0)
                             end
-                            if not FindFruitToolInPlayer() and baseFruitName and baseFruitName ~= loadFruitId then
+                            if not FindFruitToolInPlayer(false) and baseFruitName and baseFruitName ~= loadFruitId then
                                 pcall(function()
                                     Remotes.CommF_:InvokeServer("LoadFruit", baseFruitName)
                                 end)
@@ -12024,8 +13280,8 @@ function sigmahub()
                             end
                         end
 
-                        -- Xác nhận chắc chắn đã cầm đúng trái trên tay mới gửi lệnh đổi Chip (tuyệt đối không đổi nhiều trái liên tiếp)
-                        local fruitTool = FindFruitToolInPlayer()
+                        -- Xác nhận chắc chắn có Tool trái hợp lệ (ưu tiên Handle.Eat theo ReplicatedStorage.Raids.acceptsFruit)
+                        local fruitTool = WaitForLoadedFruit(1.5)
                         if not fruitTool then
                             ScriptStorage._failedRaidFruits = ScriptStorage._failedRaidFruits or {}
                             ScriptStorage._failedRaidFruits[loadFruitId] = os.time() + 60
@@ -12038,64 +13294,106 @@ function sigmahub()
                             getgenv().LoadingRaidFruit = false
                             alert("Auto Raid", "Không lấy được trái " .. loadFruitId .. ", thử trái cấp thấp khác...")
                         else
-                            local lp = game.Players.LocalPlayer
-                            local function EnsureFruitEquipped(toolObj, equipTimeout)
-                                if not (lp and lp.Character and toolObj and toolObj.Parent) then
-                                    return false
-                                end
-                                local deadline = os.clock() + (equipTimeout or 2.5)
-                                repeat
-                                    if toolObj.Parent == lp.Character then
-                                        return true
-                                    end
-                                    local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
-                                    if hum and toolObj.Parent == lp:FindFirstChild("Backpack") then
-                                        pcall(function()
-                                            hum:EquipTool(toolObj)
-                                        end)
-                                    end
-                                    task.wait(0.2)
-                                until toolObj.Parent == lp.Character or os.clock() >= deadline or _G.Stop or not CheckIsPlayerAlive(lp)
-                                return toolObj.Parent == lp.Character
-                            end
+                            -- Bay sát đến trước mặt Mysterious Scientist và gọi đúng chữ ký RaidChip v31: ("RaidsNpc", "Select", raidName, "Fruit", fruitTool)
+                            local sciNpcRef, sciCfRef = FindScientistNpcAndFlyClose()
+                            local distToSci = sciCfRef and math.floor(CaculateDistance(sciCfRef.Position)) or -1
 
-                            local function WaitForChip(timeoutSec)
-                                local deadline = os.clock() + (timeoutSec or 4.0)
-                                repeat
-                                    if CheckSpecialMicrochip() then
-                                        return true
-                                    end
-                                    task.wait(0.2)
-                                until os.clock() >= deadline or _G.Stop
-                                return CheckSpecialMicrochip() ~= nil
-                            end
-
-                            EnsureFruitEquipped(fruitTool, 2.5)
-                            SetTask("MainTask", "Auto Raid | Exchanging " .. loadFruitId .. " for Chip")
-                            getgenv().__LastRaidFruitExchangeAt = os.clock()
+                            local targetOfferChip = currentChipName
                             pcall(function()
-                                Remotes.CommF_:InvokeServer("RaidsNpc", "Select", currentChipName)
+                                local raidsMod = require(game.ReplicatedStorage.Raids)
+                                if raidsMod and type(raidsMod.chipOffer) == "function" and not raidsMod.chipOffer(targetOfferChip) then
+                                    targetOfferChip = "Flame"
+                                end
                             end)
 
-                            if not WaitForChip(4.0) then
-                                local retryTool = FindFruitToolInPlayer()
-                                if retryTool and EnsureFruitEquipped(retryTool, 2.0) then
-                                    pcall(function()
-                                        Remotes.CommF_:InvokeServer("RaidsNpc", "Select", currentChipName)
+                            SetTask("MainTask", "Auto Raid | Exchanging " .. loadFruitId .. " for Chip")
+                            getgenv().__LastRaidFruitExchangeAt = os.clock()
+
+                            local okChk, resChk = pcall(function()
+                                return Remotes.CommF_:InvokeServer("RaidsNpc", "Check")
+                            end)
+                            -- Thử giữ trái trong Backpack gọi trước (tránh cầm trên tay bị ăn nhầm), giống findFruit() trong DialoguesList.RaidChip
+                            local okSel, resSel = pcall(function()
+                                return Remotes.CommF_:InvokeServer("RaidsNpc", "Select", targetOfferChip, "Fruit", fruitTool)
+                            end)
+                            local extraDiag = ""
+                            local netDiag = "skip"
+
+                            if not WaitForChip(resSel == 1 and 2.5 or 1.8) then
+                                local stillFruit = FindFruitToolInPlayer(true) or FindFruitToolInPlayer(false)
+                                if stillFruit then
+                                    EnsureFruitEquipped(stillFruit, 1.8)
+                                    local okEq, resEq = pcall(function()
+                                        return Remotes.CommF_:InvokeServer("RaidsNpc", "Select", targetOfferChip, "Fruit", stillFruit)
                                     end)
-                                    WaitForChip(3.0)
-                                elseif not retryTool then
-                                    -- Trái đã bị trừ -> chờ server trả Chip hoặc nghỉ tránh mất thêm trái
-                                    WaitForChip(2.0)
+                                    if okEq and resEq ~= nil then
+                                        extraDiag = "EqFruit=" .. tostring(resEq)
+                                    end
+                                    if resEq ~= 1 and not WaitForChip(1.8) and targetOfferChip ~= "Flame" then
+                                        local okF, resF = pcall(function()
+                                            return Remotes.CommF_:InvokeServer("RaidsNpc", "Select", "Flame", "Fruit", stillFruit)
+                                        end)
+                                        if okF and resF ~= nil then
+                                            extraDiag = (extraDiag ~= "" and (extraDiag .. ",") or "") .. "FlameFruit=" .. tostring(resF)
+                                        end
+                                        WaitForChip(1.5)
+                                    end
+                                    if not CheckSpecialMicrochip() then
+                                        local okLegacy, resLegacy = pcall(function()
+                                            return Remotes.CommF_:InvokeServer("RaidsNpc", "Select", targetOfferChip)
+                                        end)
+                                        if okLegacy and resLegacy ~= nil and extraDiag == "" then
+                                            extraDiag = "Legacy=" .. tostring(resLegacy)
+                                        end
+                                        WaitForChip(1.0)
+                                    end
                                 end
                             end
+
+                            local uiDiag = "skip"
+                            if not CheckSpecialMicrochip() then
+                                local stillFruit = FindFruitToolInPlayer(true) or FindFruitToolInPlayer(false)
+                                if stillFruit then
+                                    SetTask("MainTask", "Auto Raid | Interacting Mysterious Scientist UI")
+                                    local _, uLog = TryExchangeChipViaNpcUI(targetOfferChip, stillFruit, sciNpcRef, sciCfRef)
+                                    uiDiag = tostring(uLog)
+                                end
+                            end
+
+                            if not CheckSpecialMicrochip() then
+                                WaitForChip(1.2)
+                            end
+
+                            ScriptStorage._lastRaidChipDiag = string.format(
+                                "Chip=%s | Dist=%s | Check=%s | Select=%s%s | UI=%s",
+                                tostring(targetOfferChip),
+                                tostring(distToSci),
+                                tostring(okChk and resChk or "err"),
+                                tostring(okSel and resSel or "err"),
+                                extraDiag ~= "" and (" (" .. extraDiag .. ")") or "",
+                                tostring(uiDiag)
+                            )
 
                             ScriptStorage._raidInvCacheAt = 0
                             ScriptStorage._raidFruitsCacheAt = 0
                             CleanupIgnoreFruits()
                             getgenv().LoadingRaidFruit = false
-                            if not CheckSpecialMicrochip() then
-                                getgenv().__RaidExchangeCooldownUntil = os.time() + 15
+                            if CheckSpecialMicrochip() then
+                                ScriptStorage._raidDiagNote = nil
+                                ScriptStorage._raidDiagUntil = 0
+                            elseif not raidableFruit.IsPhysical then
+                                -- Nếu chưa đổi được Chip và trái vừa unstore vẫn còn trên người/Backpack -> cất lại vào rương ngay
+                                local leftoverTool = FindFruitToolInPlayer()
+                                if leftoverTool then
+                                    pcall(function()
+                                        local hum = lpRaid and lpRaid.Character and lpRaid.Character:FindFirstChildOfClass("Humanoid")
+                                        if hum then hum:UnequipTools() end
+                                    end)
+                                    pcall(function()
+                                        local origN = leftoverTool:GetAttribute("OriginalName") or loadFruitId or leftoverTool.Name
+                                        Remotes.CommF_:InvokeServer("StoreFruit", origN, leftoverTool)
+                                    end)
+                                end
                             end
                             break
                         end
@@ -12103,49 +13401,108 @@ function sigmahub()
                 end
 
                 if not CheckSpecialMicrochip() and not (getgenv().__RaidExchangeCooldownUntil and os.time() < getgenv().__RaidExchangeCooldownUntil) then
-                    -- Không có trái rác nào trong rương (hoặc không đổi được): Mua bằng 100,000 Beli
+                    -- Không có trái rác nào trong rương (hoặc đổi bằng trái không được): Thử mua bằng 100,000 Beli nếu hết hồi chiêu
                     local beli = (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Beli) or 0
-                    if beli >= 100000 then
-                        if not (getgenv().BeliChipCooldownUntil and os.time() < getgenv().BeliChipCooldownUntil) then
-                            alert("Auto Raid", "Mua Chip bằng 100,000 Beli!")
-                            pcall(function()
-                                local hum = LocalPlayer and LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-                                if hum then
-                                    hum:UnequipTools()
-                                end
-                            end)
-                            if FunctionsHandler.LocalPlayerController and FunctionsHandler.LocalPlayerController.Methods and FunctionsHandler.LocalPlayerController.Methods.EquipTool then
-                                FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call("")
+                    if beli >= 100000 and not (getgenv().BeliChipCooldownUntil and os.time() < getgenv().BeliChipCooldownUntil) then
+                        alert("Auto Raid", "Thử mua Chip bằng 100,000 Beli!")
+                        SetTask("MainTask", "Auto Raid | Buying Chip with 100k Beli")
+                        local sciNpcBeli, sciCfBeli = FindScientistNpcAndFlyClose()
+                        pcall(function()
+                            local hum = LocalPlayer and LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+                            if hum then
+                                hum:UnequipTools()
                             end
-                            task.wait(0.8)
-                            Remotes.CommF_:InvokeServer("RaidsNpc", "Select", currentChipName)
-                            task.wait(1.8)
-                            if not CheckSpecialMicrochip() then
-                                getgenv().BeliChipCooldownUntil = os.time() + 1800
-                                alert("Auto Raid", "Không mua được chip bằng Beli (đang trong hồi chiêu 2h)!")
-                                return
-                            else
-                                getgenv().BeliChipCooldownUntil = os.time() + 7200
-                            end
-                        else
-                            alert("Auto Raid", "Chip Beli đang trong hồi chiêu 2h và không có trái rác!")
-                            return
+                        end)
+                        if FunctionsHandler.LocalPlayerController and FunctionsHandler.LocalPlayerController.Methods and FunctionsHandler.LocalPlayerController.Methods.EquipTool then
+                            FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call("")
                         end
-                    else
+                        task.wait(0.5)
+                        local targetBeliChip = currentChipName
+                        local beliCurrency = "Beli"
+                        pcall(function()
+                            local raidsMod = require(game.ReplicatedStorage.Raids)
+                            if raidsMod and type(raidsMod.chipOffer) == "function" then
+                                local off = raidsMod.chipOffer(targetBeliChip)
+                                if not off then
+                                    targetBeliChip = "Flame"
+                                    off = raidsMod.chipOffer("Flame")
+                                end
+                                if off and off.currency then
+                                    beliCurrency = tostring(off.currency)
+                                end
+                            end
+                        end)
+                        local okBeliChk, resBeliChk = pcall(function()
+                            return Remotes.CommF_:InvokeServer("RaidsNpc", "Check")
+                        end)
+                        local okBeli, resBeli = pcall(function()
+                            return Remotes.CommF_:InvokeServer("RaidsNpc", "Select", targetBeliChip, beliCurrency, nil)
+                        end)
+                        if not WaitForChip(resBeli == 1 and 2.5 or 1.8) and targetBeliChip ~= "Flame" then
+                            pcall(function()
+                                Remotes.CommF_:InvokeServer("RaidsNpc", "Select", "Flame", "Beli", nil)
+                            end)
+                            WaitForChip(1.2)
+                        end
+                        if not CheckSpecialMicrochip() then
+                            pcall(function()
+                                Remotes.CommF_:InvokeServer("RaidsNpc", "Select", targetBeliChip)
+                            end)
+                            WaitForChip(0.8)
+                        end
+                        local beliUiDiag = "skip"
+                        if not CheckSpecialMicrochip() then
+                            local _, bUiLog = TryExchangeChipViaNpcUI(targetBeliChip, nil, sciNpcBeli, sciCfBeli)
+                            beliUiDiag = tostring(bUiLog)
+                        end
+                        if not CheckSpecialMicrochip() then
+                            local resLow = string.lower(tostring(resBeli or resBeliChk or ""))
+                            local isExplicitCooldown = (type(resBeliChk) == "number" and resBeliChk > 10)
+                                or string.find(resLow, "cooldown", 1, true)
+                                or string.find(resLow, "wait", 1, true)
+                                or string.find(resLow, "hour", 1, true)
+                                or string.find(resLow, "minute", 1, true)
+                                or string.find(resLow, "chờ", 1, true)
+                                or string.find(resLow, "giờ", 1, true)
+                                or string.find(resLow, "phút", 1, true)
+                                or string.find(resLow, "tiếng", 1, true)
+                            getgenv().BeliChipCooldownUntil = os.time() + (isExplicitCooldown and 1800 or 120)
+                            local prevDiag = ScriptStorage._lastRaidChipDiag and (tostring(ScriptStorage._lastRaidChipDiag) .. " | ") or ""
+                            ScriptStorage._lastRaidChipDiag = prevDiag
+                                .. "BeliChk=" .. tostring(okBeliChk and resBeliChk or "err")
+                                .. " | BeliSel=" .. tostring(okBeli and resBeli or "err")
+                                .. " | BeliUI=" .. tostring(beliUiDiag)
+                        else
+                            ScriptStorage._raidDiagNote = nil
+                            ScriptStorage._raidDiagUntil = 0
+                            getgenv().BeliChipCooldownUntil = os.time() + 7200
+                        end
+                    elseif beli < 100000 and #fruitCandidates == 0 then
                         alert("Auto Raid", "Không có trái rác và không đủ 100k Beli để mua Chip!")
-                        return
                     end
                 end
             end
 
-            if not CheckSpecialMicrochip() then
-                alert("Auto Raid", "Chưa nhận được Special Microchip, thử lại lượt sau...")
+            local activeChipTool = CheckSpecialMicrochip()
+            if not activeChipTool then
+                getgenv().LoadingRaidFruit = false
+                getgenv().__RaidExchangeCooldownUntil = os.time() + 120
+                local diagSuffix = ScriptStorage._lastRaidChipDiag and (" [" .. tostring(ScriptStorage._lastRaidChipDiag) .. "]") or ""
+                ScriptStorage._raidDiagNote = "Lỗi đổi Chip" .. diagSuffix
+                ScriptStorage._raidDiagUntil = os.clock() + 45
+                pcall(warn, "[AutoRaid] Chip fail" .. diagSuffix)
+                SetTask("MainTask", "Auto Raid | Đổi Chip thất bại (nghỉ 120s)")
+                SetTask("SubTask", "Auto Raid | Lỗi đổi Chip" .. diagSuffix)
+                alert("Auto Raid", "Chưa nhận được Chip (tạm nghỉ 120s)" .. diagSuffix)
                 return
             end
+            ScriptStorage._raidDiagNote = nil
+            ScriptStorage._raidDiagUntil = 0
 
-            -- Cầm chip trên tay và bay sát nút kích hoạt Raid
+            -- Bay sát nút kích hoạt Raid và thử bấm cả tay không lẫn cầm chip
+            local activeChipName = tostring(activeChipTool.Name or "Special Microchip")
             FunctionsHandler.RaidController:Set("IsInRaidProcess", true)
-            FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call("Special Microchip")
+            FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call(activeChipName)
             task.wait(0.3)
 
             local summonBtn = ResolveSummonButton()
@@ -12153,29 +13510,52 @@ function sigmahub()
                 or ((SeaIndex == 3) and CFrame.new(-5008.51, 313.85, -2817.10) or CFrame.new(-6438.73535, 250.645355, -4501.50684))
             local btnFlyStart = os.clock()
             repeat
-                TweenController.Create(targetBtnCf)
+                if getgenv().__KaitunSafetyPauseUntil and os.clock() < getgenv().__KaitunSafetyPauseUntil then
+                    ScriptStorage._lastTweenActiveAt = os.clock()
+                else
+                    TweenController.Create(targetBtnCf)
+                end
                 task.wait(0.2)
                 if not summonBtn then
                     summonBtn = ResolveSummonButton()
                 end
-            until CaculateDistance(targetBtnCf) <= 12 or (os.clock() - btnFlyStart) > 25 or _G.Stop
+            until CaculateDistance(targetBtnCf) <= 12 or (os.clock() - btnFlyStart) > 35 or _G.Stop or not CheckIsPlayerAlive(LocalPlayer)
 
             summonBtn = summonBtn or ResolveSummonButton()
             if summonBtn then
                 SetTask("MainTask", "Auto Raid | Starting | Activating Summon Button")
                 local clickStart = os.clock()
+                local clickTry = 0
                 repeat
-                    FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call("Special Microchip")
-                    if summonBtn:FindFirstChild("ClickDetector") then
-                        fireclickdetector(summonBtn.ClickDetector)
-                    elseif summonBtn:FindFirstChild("ProximityPrompt") then
-                        fireproximityprompt(summonBtn.ProximityPrompt)
+                    clickTry = clickTry + 1
+                    if clickTry % 2 == 1 then
+                        FunctionsHandler.LocalPlayerController.Methods.EquipTool:Call(activeChipName)
+                    else
+                        pcall(function()
+                            local hum = LocalPlayer and LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+                            if hum then
+                                hum:UnequipTools()
+                            end
+                        end)
+                    end
+                    local cd = summonBtn:FindFirstChild("ClickDetector") or summonBtn:FindFirstChildWhichIsA("ClickDetector", true)
+                    local pp = summonBtn:FindFirstChild("ProximityPrompt") or summonBtn:FindFirstChildWhichIsA("ProximityPrompt", true)
+                    if cd and typeof(fireclickdetector) == "function" then
+                        pcall(fireclickdetector, cd)
+                    end
+                    if pp then
+                        if typeof(fireproximityprompt) == "function" then
+                            pcall(fireproximityprompt, pp)
+                        end
+                        if typeof(firesignal) == "function" then
+                            pcall(function() firesignal(pp.Triggered, LocalPlayer) end)
+                        end
                     end
                     task.wait(0.35)
                 until not CheckSpecialMicrochip()
                     or FunctionsHandler.RaidController.Methods.GetCurrentRaidIsland:Call()
                     or (typeof(IsRaidTimerActive) == "function" and IsRaidTimerActive())
-                    or (os.clock() - clickStart) > 12
+                    or (os.clock() - clickStart) > 14
                     or _G.Stop
             else
                 Report("Không tìm thấy nút bấm bệ triệu hồi Raid trên đảo " .. islandName .. "!", "LỖI RAID")
@@ -13642,6 +15022,10 @@ function sigmahub()
             FunctionsHandler.ThirdSeaPuzzle:Set("State", "TravelToSea3")
             return "TravelToSea3"
         end
+        if ScriptStorage._thirdSeaBeginCooldownUntil and os.time() < ScriptStorage._thirdSeaBeginCooldownUntil then
+            FunctionsHandler.ThirdSeaPuzzle:Set("State", nil)
+            return nil
+        end
         local ready = (ZQuestProgress == 0)
         FunctionsHandler.ThirdSeaPuzzle:Set("State", ready)
         return ready
@@ -13652,9 +15036,88 @@ function sigmahub()
             return
         end
 
+        local KING_RED_HEAD_FALLBACK_CF = CFrame.new(-1926.3, 12.8, 1738.3)
+
+        local function GetMyHrpThirdSea()
+            local ch = LocalPlayer and LocalPlayer.Character
+            return ch and ch:FindFirstChild("HumanoidRootPart")
+        end
+
+        local function FindKingRedHeadNpcAndCFrame()
+            local containers = {
+                Services.Workspace and Services.Workspace:FindFirstChild("NPCs"),
+                Services.ReplicatedStorage and Services.ReplicatedStorage:FindFirstChild("NPCs"),
+            }
+            for _, folder in ipairs(containers) do
+                if folder then
+                    local direct = folder:FindFirstChild("King Red Head")
+                    if direct then
+                        local okCf, cf = pcall(function()
+                            if direct:IsA("Model") then
+                                return direct:GetModelCFrame() or direct:GetPivot()
+                            end
+                            return direct.CFrame
+                        end)
+                        if okCf and cf then
+                            return direct, cf
+                        end
+                    end
+                    for _, child in ipairs(folder:GetChildren()) do
+                        local lname = string.lower(tostring(child.Name or ""))
+                        if lname == "king red head" or string.find(lname, "red head", 1, true) then
+                            local okCf, cf = pcall(function()
+                                if child:IsA("Model") then
+                                    return child:GetModelCFrame() or child:GetPivot()
+                                end
+                                return child.CFrame
+                            end)
+                            if okCf and cf then
+                                return child, cf
+                            end
+                        end
+                    end
+                end
+            end
+            return nil, KING_RED_HEAD_FALLBACK_CF
+        end
+
+        local function FindLiveRipIndra()
+            local wsEnemies = Services.Workspace and Services.Workspace:FindFirstChild("Enemies")
+            if not wsEnemies then
+                return nil
+            end
+            local direct = wsEnemies:FindFirstChild("rip_indra")
+            if direct then
+                return direct
+            end
+            for _, child in ipairs(wsEnemies:GetChildren()) do
+                if string.find(string.lower(tostring(child.Name or "")), "rip_indra", 1, true) then
+                    return child
+                end
+            end
+            return nil
+        end
+
         local function IsCutsceneStillPlaying()
             local cam = workspace and workspace.CurrentCamera
             if cam and cam.CameraType == Enum.CameraType.Scriptable then
+                return true
+            end
+            return false
+        end
+
+        local function HasEnteredIndraArena(beforePos)
+            if FindLiveRipIndra() ~= nil then
+                return true
+            end
+            if CaculateDistance(Vector3.new(0, 0, 0)) > 15000 then
+                return true
+            end
+            if IsCutsceneStillPlaying() then
+                return true
+            end
+            local hrpCur = GetMyHrpThirdSea()
+            if beforePos and hrpCur and (hrpCur.Position - beforePos).Magnitude > 1500 then
                 return true
             end
             return false
@@ -13676,6 +15139,8 @@ function sigmahub()
             ScriptStorage._cachedZQuestProgress = 1
             ScriptStorage._lastZQuestCheckAt = os.time()
             ScriptStorage._thirdSeaUnlockedFromIndra = true
+            ScriptStorage._thirdSeaBeginCooldownUntil = 0
+            ScriptStorage._thirdSeaBeginFailCount = 0
             FunctionsHandler.ThirdSeaPuzzle:Set("State", "TravelToSea3")
             TweenController.Reset()
             WaitForCutsceneEnd(15)
@@ -13704,7 +15169,8 @@ function sigmahub()
             return
         end
 
-        if ScriptStorage._thirdSeaUnlockedFromIndra or GetCachedZQuestProgress(true) == 1 then
+        local zInit = GetCachedZQuestProgress(true)
+        if ScriptStorage._thirdSeaUnlockedFromIndra or zInit == 1 then
             if typeof(IsFarmingMaterialOrItemInSea) == "function" and IsFarmingMaterialOrItemInSea(2) then
                 FunctionsHandler.ThirdSeaPuzzle:Set("State", nil)
                 return
@@ -13712,50 +15178,199 @@ function sigmahub()
             TravelToThirdSeaNow()
             return
         end
+        if zInit ~= 0 then
+            ScriptStorage._thirdSeaBeginCooldownUntil = os.time() + 30
+            FunctionsHandler.ThirdSeaPuzzle:Set("State", nil)
+            return
+        end
 
-        SetTask("MainTask", "Third Sea Quest | King Red Head | Starting rip_indra")
-        local beginAt = os.clock()
-        repeat
-            task.wait(0.8)
-            local startResponse = nil
-            pcall(function()
-                startResponse = Remotes.CommF_:InvokeServer("ZQuestProgress", "Begin")
-            end)
-            DebugLog("StartResponse", startResponse)
-            local zCheck = GetCachedZQuestProgress(true)
-            if zCheck == 1 then
-                TravelToThirdSeaNow()
+        local alreadyInArena = HasEnteredIndraArena(nil)
+        local startPosBeforeBegin = nil
+        local enteredArena = alreadyInArena
+
+        if not alreadyInArena then
+            SetTask("MainTask", "Third Sea Quest | King Red Head | Đang bay tới King Red Head")
+            SetTask("SubTask", "Third Sea Quest | Bay xuống phòng giam Colosseum gặp King Red Head")
+
+            local flyDeadline = os.clock() + 45
+            while getgenv().AutoKaitun and not _G.Stop and CheckIsPlayerAlive(LocalPlayer) and os.clock() < flyDeadline do
+                if HasEnteredIndraArena(nil) then
+                    enteredArena = true
+                    break
+                end
+                local _, npcCf = FindKingRedHeadNpcAndCFrame()
+                local targetStandCf = npcCf + Vector3.new(0, 2, 3)
+                if CaculateDistance(npcCf) <= 14 then
+                    break
+                end
+                if getgenv().__KaitunSafetyPauseUntil and os.clock() < getgenv().__KaitunSafetyPauseUntil then
+                    SetTask("SubTask", "Third Sea Quest | Chờ đồng bộ vị trí gần King Red Head...")
+                else
+                    SetTask("SubTask", "Third Sea Quest | Đang bay tới King Red Head (" .. tostring(math.floor(CaculateDistance(npcCf))) .. "m)")
+                    TweenController.Create(targetStandCf)
+                end
+                task.wait(0.15)
+            end
+            TweenController.Reset()
+
+            if not getgenv().AutoKaitun or _G.Stop or not CheckIsPlayerAlive(LocalPlayer) then
+                FunctionsHandler.ThirdSeaPuzzle:Set("State", nil)
                 return
             end
-        until not getgenv().AutoKaitun
-            or _G.Stop
-            or CaculateDistance(Vector3.new(0, 0, 0)) > 20000
-            or (Services.Workspace:FindFirstChild("Enemies") and Services.Workspace.Enemies:FindFirstChild("rip_indra") ~= nil)
-            or (os.clock() - beginAt) > 20
+
+            if not enteredArena then
+                local npcObj, npcCf = FindKingRedHeadNpcAndCFrame()
+                if CaculateDistance(npcCf) > 25 then
+                    ScriptStorage._thirdSeaBeginCooldownUntil = os.time() + 20
+                    SetTask("SubTask", "Third Sea Quest | Chưa tới được King Red Head -> Thử lại sau 20s")
+                    FunctionsHandler.ThirdSeaPuzzle:Set("State", nil)
+                    return
+                end
+
+                task.wait(0.35)
+                local hrpAtNpc = GetMyHrpThirdSea()
+                startPosBeforeBegin = hrpAtNpc and hrpAtNpc.Position or nil
+
+                SetTask("MainTask", "Third Sea Quest | King Red Head | Starting rip_indra")
+                SetTask("SubTask", "Third Sea Quest | Đang gửi yêu cầu mở đấu trường rip_indra...")
+
+                local lastStartResp = nil
+                local beginAt = os.clock()
+                local attemptIdx = 0
+                repeat
+                    attemptIdx = attemptIdx + 1
+                    local zCheck = GetCachedZQuestProgress(true)
+                    if zCheck == 1 then
+                        TravelToThirdSeaNow()
+                        return
+                    elseif zCheck ~= 0 then
+                        lastStartResp = "ZQuestProgress=" .. tostring(zCheck)
+                        break
+                    end
+
+                    local okBegin, startResponse = pcall(function()
+                        return Remotes.CommF_:InvokeServer("ZQuestProgress", "Begin")
+                    end)
+                    if okBegin and startResponse ~= nil then
+                        lastStartResp = startResponse
+                    elseif not okBegin then
+                        lastStartResp = "Err: " .. tostring(startResponse)
+                    end
+                    DebugLog("StartResponse", okBegin, startResponse)
+                    pcall(warn, "[ThirdSeaPuzzle] Begin #" .. tostring(attemptIdx) .. ":", tostring(okBegin), tostring(startResponse))
+
+                    if type(startResponse) == "string" and #startResponse > 0 then
+                        SetTask("SubTask", "King Red Head: " .. tostring(startResponse))
+                    end
+
+                    -- If direct remote didn't teleport on attempt 2, also try ProximityPrompt on King Red Head if present
+                    if attemptIdx == 2 and npcObj and typeof(fireproximityprompt) == "function" then
+                        pcall(function()
+                            for _, desc in ipairs(npcObj:GetDescendants()) do
+                                if desc:IsA("ProximityPrompt") then
+                                    fireproximityprompt(desc)
+                                end
+                            end
+                        end)
+                    end
+
+                    local waitStepEnd = os.clock() + 1.2
+                    while getgenv().AutoKaitun and not _G.Stop and os.clock() < waitStepEnd do
+                        if HasEnteredIndraArena(startPosBeforeBegin) then
+                            enteredArena = true
+                            break
+                        end
+                        task.wait(0.2)
+                    end
+                    if enteredArena then
+                        break
+                    end
+
+                    local respLower = string.lower(tostring(lastStartResp or ""))
+                    if respLower:find("someone", 1, true)
+                        or respLower:find("already", 1, true)
+                        or respLower:find("busy", 1, true)
+                        or respLower:find("occupied", 1, true)
+                        or respLower:find("cooldown", 1, true)
+                        or respLower:find("wait", 1, true)
+                        or respLower:find("later", 1, true)
+                    then
+                        break
+                    end
+                until not getgenv().AutoKaitun
+                    or _G.Stop
+                    or enteredArena
+                    or attemptIdx >= 6
+                    or (os.clock() - beginAt) > 12
+
+                if not enteredArena then
+                    local zFinalCheck = GetCachedZQuestProgress(true)
+                    if zFinalCheck == 1 then
+                        TravelToThirdSeaNow()
+                        return
+                    end
+                    ScriptStorage._thirdSeaBeginFailCount = (ScriptStorage._thirdSeaBeginFailCount or 0) + 1
+                    local cdSec = 45
+                    ScriptStorage._thirdSeaBeginCooldownUntil = os.time() + cdSec
+                    local reasonStr = (lastStartResp ~= nil and tostring(lastStartResp) ~= "") and tostring(lastStartResp) or "Không dịch chuyển vào đấu trường"
+                    SetTask("MainTask", "Third Sea Quest | Chờ thử lại King Red Head (" .. tostring(cdSec) .. "s)")
+                    SetTask("SubTask", "King Red Head: " .. reasonStr .. " | Tiếp tục farm trong lúc chờ")
+                    FunctionsHandler.ThirdSeaPuzzle:Set("State", nil)
+                    return
+                end
+            end
+        end
+
+        ScriptStorage._thirdSeaBeginFailCount = 0
+        ScriptStorage._thirdSeaBeginCooldownUntil = 0
 
         alert("Third Sea Puzzle", "Attacking rip_indra...")
         SetTask("MainTask", "Third Sea Quest | rip_indra | Defeating Boss")
-        local fightDeadline = os.clock() + 180
+        local fightDeadline = os.clock() + 360
         local lastZPoll = 0
         local sawRipIndraAlive = false
-        local sawArena = CaculateDistance(Vector3.new(0, 0, 0)) > 20000
+        local arenaOriginDist = CaculateDistance(Vector3.new(0, 0, 0))
+        local sawArena = enteredArena or arenaOriginDist > 15000
         local cutsceneWaitUntil = nil
+        local spawnWaitUntil = os.clock() + 14
+
+        local function HasLeftIndraArena(isIndraAliveNow)
+            if not sawArena then
+                return false
+            end
+            if arenaOriginDist > 15000 then
+                return CaculateDistance(Vector3.new(0, 0, 0)) < 12000
+            end
+            if startPosBeforeBegin and not isIndraAliveNow and CaculateDistance(startPosBeforeBegin) < 800 then
+                return true
+            end
+            return false
+        end
 
         while getgenv().AutoKaitun and not _G.Stop do
             if not CheckIsPlayerAlive(LocalPlayer) then
                 break
             end
-            local wsEnemies = Services.Workspace:FindFirstChild("Enemies")
-            local liveIndra = wsEnemies and wsEnemies:FindFirstChild("rip_indra")
+            local liveIndra = FindLiveRipIndra()
             local indraHum = liveIndra and liveIndra:FindFirstChildOfClass("Humanoid")
             local isIndraAlive = indraHum ~= nil and indraHum.Health > 0
 
-            if CaculateDistance(Vector3.new(0, 0, 0)) > 20000 then
+            if HasLeftIndraArena(isIndraAlive) then
+                break
+            end
+
+            local curOriginDist = CaculateDistance(Vector3.new(0, 0, 0))
+            if curOriginDist > 15000 then
                 sawArena = true
+                if curOriginDist > arenaOriginDist then
+                    arenaOriginDist = curOriginDist
+                end
             end
             if isIndraAlive then
                 sawRipIndraAlive = true
-                cutsceneWaitUntil = nil
+                if not IsCutsceneStillPlaying() then
+                    cutsceneWaitUntil = nil
+                end
             end
 
             local nowClk = os.clock()
@@ -13770,10 +15385,47 @@ function sigmahub()
                 return
             end
 
-            if isIndraAlive then
+            if isIndraAlive and not IsCutsceneStillPlaying() then
                 SetTask("MainTask", "Third Sea Quest | rip_indra | Defeating Boss")
-                CombatController.Attack("rip_indra", nil, nil, nil, { TargetInstance = liveIndra })
-                if os.clock() > fightDeadline then
+                local lastCombatZPoll = os.clock()
+                local indraOpts = {
+                    TargetInstance = liveIndra,
+                    IsThirdSeaIndra = true,
+                    TimeoutLimit = 300,
+                }
+                indraOpts.StopWhen = function()
+                    if IsCutsceneStillPlaying() then
+                        return true
+                    end
+                    if HasLeftIndraArena(false) then
+                        indraOpts.LeftArena = true
+                        return true
+                    end
+                    if (os.clock() - lastCombatZPoll) >= 1.2 then
+                        lastCombatZPoll = os.clock()
+                        if GetCachedZQuestProgress(true) == 1 then
+                            indraOpts.UnlockedSea3 = true
+                            return true
+                        end
+                    end
+                    return false
+                end
+                CombatController.Attack(liveIndra.Name, nil, nil, nil, indraOpts)
+                ScriptStorage._bossHealLift = false
+                if indraOpts.UnlockedSea3 or GetCachedZQuestProgress(true) == 1 then
+                    TravelToThirdSeaNow()
+                    return
+                end
+                if indraOpts.Died or indraOpts.LeftArena or HasLeftIndraArena(false) then
+                    break
+                end
+                if IsCutsceneStillPlaying() then
+                    TweenController.Reset()
+                    cutsceneWaitUntil = cutsceneWaitUntil or (os.clock() + 30)
+                    SetTask("MainTask", "Third Sea Quest | Đã hạ rip_indra | Chờ xem xong hoạt cảnh để qua Sea 3...")
+                elseif liveIndra and liveIndra.Parent and (liveIndra:GetAttribute("FailureCount") or 0) >= 3 then
+                    break
+                elseif os.clock() > fightDeadline then
                     break
                 end
             elseif sawRipIndraAlive or sawArena or IsCutsceneStillPlaying() then
@@ -13785,14 +15437,15 @@ function sigmahub()
                 end
                 task.wait(0.35)
             else
-                CombatController.Attack("rip_indra")
-                if os.clock() > fightDeadline then
+                if os.clock() >= spawnWaitUntil then
                     break
                 end
+                task.wait(0.4)
             end
             task.wait(0.2)
         end
 
+        ScriptStorage._bossHealLift = false
         local finalZ = GetCachedZQuestProgress(true)
         if finalZ == 1 then
             TravelToThirdSeaNow()
