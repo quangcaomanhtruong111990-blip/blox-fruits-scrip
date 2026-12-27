@@ -1,5 +1,5 @@
 --[[
-  NatAov Kaitun - Build Note: REV-2026-12-08-CDK-V3
+  NatAov Kaitun - Build Note: fix raid
   Lich su sua:
   - [REV-CDK-V1] Bat CursedDualKatana vao TasksOrder; fix loi nil Mastery khi kiem tra Yama/Tushita; them tu cay Mastery Yama/Tushita len 350; fix return false chan toan bo trial CDK; fix Good 1/2/3, Evil 1/2/3, DoDimension va them danh Boss Cursed Skeleton.
   - [REV-CDK-V2] Gan nhan REV: CDK-V2 len UI; chong LevelFarm ghi de mat trang thai thieu Yama/Tushita/CDK tren Sub Farm Status; bo sung check getInventory cho Yama/Tushita/CDK; cho Tushita tu dong hop tim rip_indra True Form (chua mo cua) hoac Boss Longma (da mo cua) kem bao ro dang thieu gi.
@@ -41,7 +41,7 @@ pcall(function()
     local Window   = ProxyLib.new()
     local MainWindow = Window:CreateWindow({
         Title    = "NatAov Hub",
-        Subtitle = "Blox Fruits | REV: CDK-V3",
+        Subtitle = "Blox Fruits | REV: fix raid",
         Icon     = "rbxassetid://120488231660846",
         Size     = Vector2.new(520, 380),
         MinSize  = Vector2.new(380, 250),
@@ -1318,24 +1318,21 @@ function sigmahub()
                     pcall(function() ScriptStorage.Connections.FpsBoostAdded:Disconnect() end)
                 end
                 ScriptStorage.Connections.FpsBoostAdded = workspace.DescendantAdded:Connect(function(desc)
-                    local isVfx = desc:IsA("ParticleEmitter")
+                    local npcsDir = workspace:FindFirstChild("NPCs")
+                    if npcsDir and desc:IsDescendantOf(npcsDir) then
+                        return
+                    end
+                    if
+                        desc:IsA("ParticleEmitter")
                         or desc:IsA("Trail")
                         or desc:IsA("Beam")
                         or desc:IsA("Fire")
                         or desc:IsA("Smoke")
                         or desc:IsA("Sparkles")
                         or desc:IsA("Light")
-                    local isExp = (not isVfx) and desc:IsA("Explosion")
-                    if not isVfx and not isExp then
-                        return
-                    end
-                    local npcsDir = workspace:FindFirstChild("NPCs")
-                    if npcsDir and desc:IsDescendantOf(npcsDir) then
-                        return
-                    end
-                    if isVfx then
+                    then
                         desc.Enabled = false
-                    else
+                    elseif desc:IsA("Explosion") then
                         desc.Visible = false
                     end
                 end)
@@ -2498,7 +2495,7 @@ function sigmahub()
             ScriptStorage._lastRaidDeathAt = os.clock()
         end
         if TweenController and TweenController.Reset then
-            pcall(TweenController.Reset)
+            pcall(TweenController.Reset, true)
         end
         UpdateCharacter(newChar)
         RegisterLocalPlayerEventsConnection(LocalPlayer)
@@ -3919,17 +3916,14 @@ function sigmahub()
                 return false
             end
             local questContainer = mainGui and mainGui:FindFirstChild("Quest")
-            local questVisibleNow = questContainer and questContainer.Visible
-            if not questContainer or questVisibleNow then
-                if not scanContainerForQuest(questContainer, 1000) then
-                    local canDeepScan = (not questContainer)
-                        or not ScriptStorage._lastHudDeepScanAt
-                        or (nowClk - ScriptStorage._lastHudDeepScanAt) >= 8.0
-                    if canDeepScan then
-                        ScriptStorage._lastHudDeepScanAt = nowClk
-                        if not scanContainerForQuest(mainGui, 3500) then
-                            scanContainerForQuest(playerGui, 5000)
-                        end
+            if not scanContainerForQuest(questContainer, 1500) then
+                local canDeepScan = (not questContainer or questContainer.Visible)
+                    or not ScriptStorage._lastHudDeepScanAt
+                    or (nowClk - ScriptStorage._lastHudDeepScanAt) >= 2.5
+                if canDeepScan then
+                    ScriptStorage._lastHudDeepScanAt = nowClk
+                    if not scanContainerForQuest(mainGui, 15000) then
+                        scanContainerForQuest(playerGui, 25000)
                     end
                 end
             end
@@ -4563,7 +4557,21 @@ function sigmahub()
     local _noclipScanAt = 0
     local _noclipApplied = false
     local function RestoreNoclipState(releaseHover)
-        if _noclipApplied then
+        local char = LocalPlayer and LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local head = char and char:FindFirstChild("Head")
+        local bv = head and head:FindFirstChild("eltrul")
+        local keepHover = (not _G.Stop)
+            and hum
+            and hum.Health > 0
+            and (
+                (getgenv().__KaitunSafetyPauseUntil ~= nil and os.clock() < getgenv().__KaitunSafetyPauseUntil)
+                or ((not releaseHover) and (
+                    (ScriptStorage._holdAirUntil ~= nil and os.clock() < ScriptStorage._holdAirUntil)
+                    or (os.clock() - (ScriptStorage._lastTweenActiveAt or 0)) <= 2.5
+                ))
+            )
+        if _noclipApplied and (not keepHover or _G.Stop) then
             for i = 1, #_noclipParts do
                 local part = _noclipParts[i]
                 if part and part.Parent then
@@ -4575,17 +4583,6 @@ function sigmahub()
             end
             _noclipApplied = false
         end
-        local char = LocalPlayer and LocalPlayer.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        local head = char and char:FindFirstChild("Head")
-        local bv = head and head:FindFirstChild("eltrul")
-        local isSafetyPaused = (not _G.Stop)
-            and (getgenv().__KaitunSafetyPauseUntil ~= nil and os.clock() < getgenv().__KaitunSafetyPauseUntil)
-        local keepHover = ((not releaseHover) or isSafetyPaused)
-            and (not _G.Stop)
-            and hum
-            and hum.Health > 0
-            and (isSafetyPaused or (os.clock() - (ScriptStorage._lastTweenActiveAt or 0)) <= 1.2)
         if bv and not keepHover then
             bv.Velocity = Vector3.zero
             bv.MaxForce = Vector3.zero
@@ -4598,23 +4595,41 @@ function sigmahub()
         local head = char and char:FindFirstChild("Head")
         local isActivelyTweening = (not _G.Stop) and TweenInstance and TweenInstance.PlaybackState == Enum.PlaybackState.Playing
         if not isActivelyTweening then
-            local isSafetyPaused = (not _G.Stop)
-                and (getgenv().__KaitunSafetyPauseUntil ~= nil and os.clock() < getgenv().__KaitunSafetyPauseUntil)
             local keepHover = (not _G.Stop)
                 and hum
                 and hum.Health > 0
-                and (isSafetyPaused or (os.clock() - (ScriptStorage._lastTweenActiveAt or 0)) <= 1.2)
-            if _noclipApplied or not keepHover then
-                RestoreNoclipState(not keepHover)
+                and (
+                    (getgenv().__KaitunSafetyPauseUntil ~= nil and os.clock() < getgenv().__KaitunSafetyPauseUntil)
+                    or (ScriptStorage._holdAirUntil ~= nil and os.clock() < ScriptStorage._holdAirUntil)
+                    or (os.clock() - (ScriptStorage._lastTweenActiveAt or 0)) <= 2.5
+                )
+            if not keepHover then
+                if _noclipApplied then
+                    RestoreNoclipState(true)
+                else
+                    local bv = head and head:FindFirstChild("eltrul")
+                    if bv and bv.MaxForce ~= Vector3.zero then
+                        bv.Velocity = Vector3.zero
+                        bv.MaxForce = Vector3.zero
+                    end
+                end
+                return
             end
-            if keepHover and head and hrp then
+            if head and hrp then
                 local bv = head:FindFirstChild("eltrul")
-                if bv then
+                if not bv then
+                    bv = Instance.new("BodyVelocity")
+                    bv.Name = "eltrul"
+                    bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+                    bv.Velocity = Vector3.zero
+                    bv.Parent = head
+                elseif bv.MaxForce ~= Vector3.new(1e9, 1e9, 1e9) or bv.Velocity ~= Vector3.zero then
                     bv.MaxForce = Vector3.new(1e9, 1e9, 1e9)
                     bv.Velocity = Vector3.zero
                 end
-                if hrp.AssemblyLinearVelocity.Y < -2 then
+                if hrp.AssemblyLinearVelocity.Y < -1.5 or hrp.AssemblyLinearVelocity.Magnitude > 8 then
                     hrp.AssemblyLinearVelocity = Vector3.zero
+                    hrp.AssemblyAngularVelocity = Vector3.zero
                 end
             end
             return
@@ -4658,7 +4673,7 @@ function sigmahub()
         _G.Stop = true
         pcall(function()
             if TweenController and TweenController.Reset then
-                TweenController.Reset()
+                TweenController.Reset(true)
             end
         end)
         pcall(function()
@@ -4671,7 +4686,7 @@ function sigmahub()
     end
     getgenv().__KaitunSafeExit = SafeExitGame
 
-    function TweenController.Reset()
+    function TweenController.Reset(releaseHoverNow)
         _lastTweenPos = nil
         _lastTweenHrp = nil
         _lastTweenStartAt = 0
@@ -4680,14 +4695,22 @@ function sigmahub()
         _lastSampleTargetPos = nil
         _lastSampleTargetDist = nil
         _lastSampleAt = 0
-        ScriptStorage._lastTweenActiveAt = 0
+        local char = LocalPlayer and LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local shouldRelease = releaseHoverNow == true or _G.Stop or not hum or hum.Health <= 0
+        if shouldRelease then
+            ScriptStorage._lastTweenActiveAt = 0
+            ScriptStorage._holdAirUntil = 0
+        else
+            ScriptStorage._lastTweenActiveAt = os.clock()
+        end
         if TweenInstance then
             pcall(function()
                 TweenInstance:Cancel()
             end)
             TweenInstance = nil
         end
-        pcall(RestoreNoclipState, true)
+        pcall(RestoreNoclipState, shouldRelease)
     end
     IsPosInUnderwaterCity = function(pos)
         if not pos then
@@ -5380,6 +5403,14 @@ function sigmahub()
             return
         end
         names = type(names) == "string" and { names } or (names or {})
+        local continuousChain = not (opts and (opts.TargetInstance or opts.SingleTarget))
+        local initialClaimedQuest = nil
+        if continuousChain and typeof(GetCurrentClaimQuest) == "function" then
+            local okInitQ, qMobInit = pcall(GetCurrentClaimQuest)
+            if okInitQ and qMobInit then
+                initialClaimedQuest = qMobInit
+            end
+        end
         for _, mobName in names do
             local mobNameStr = tostring(mobName)
             if mobNameStr == "Deandre" or mobNameStr == "Urban" or mobNameStr == "Diablo" then
@@ -5413,6 +5444,147 @@ function sigmahub()
                     end)
                 end
             end
+        end
+
+        local KnownMobPositions = {
+            -- Sea 1
+            ["Bandit"] = Vector3.new(1145, 17, 1634),
+            ["Monkey"] = Vector3.new(-1496, 23, 137),
+            ["Gorilla"] = Vector3.new(-1240, 7, -500),
+            ["Gorilla King"] = Vector3.new(-1130, 15, -490),
+            ["Pirate"] = Vector3.new(-1215, 5, 3915),
+            ["Brute"] = Vector3.new(-1145, 15, 4350),
+            ["Bobby"] = Vector3.new(-1130, 15, 4150),
+            ["Desert Bandit"] = Vector3.new(930, 7, 4480),
+            ["Desert Officer"] = Vector3.new(1570, 4, 4370),
+            ["Snow Bandit"] = Vector3.new(1285, 106, -1440),
+            ["Snowman"] = Vector3.new(1200, 106, -1500),
+            ["Chief Petty Officer"] = Vector3.new(-4870, 21, 4260),
+            ["Sky Bandit"] = Vector3.new(-4980, 278, -2830),
+            ["Dark Master"] = Vector3.new(-5250, 388, -2250),
+            ["Prisoner"] = Vector3.new(5030, 2, 475),
+            ["Dangerous Prisoner"] = Vector3.new(5540, 2, 740),
+            ["Toga Warrior"] = Vector3.new(-1820, 7, -2760),
+            ["Gladiator"] = Vector3.new(-1390, 7, -3150),
+            ["Military Soldier"] = Vector3.new(-5410, 11, 8450),
+            ["Mil. Soldier"] = Vector3.new(-5410, 11, 8450),
+            ["Military Spy"] = Vector3.new(-5810, 77, 8820),
+            ["Mil. Spy"] = Vector3.new(-5810, 77, 8820),
+            ["Fishman Warrior"] = Vector3.new(60850, 19, 1500),
+            ["Fishman Commando"] = Vector3.new(61800, 19, 1470),
+            ["God's Guard"] = Vector3.new(-7680, 5600, -440),
+            ["Gods Guard"] = Vector3.new(-7680, 5600, -440),
+            ["Shanda"] = Vector3.new(-7685, 5545, -500),
+            ["Royal Squad"] = Vector3.new(-7660, 5607, -1460),
+            ["Royal Soldier"] = Vector3.new(-7800, 5607, -1790),
+            ["Galley Pirate"] = Vector3.new(5590, 40, 3980),
+            ["Galley Captain"] = Vector3.new(5650, 40, 4920),
+            ["Mob Leader"] = Vector3.new(-2850, 7, 5350),
+            ["Saber Expert"] = Vector3.new(-1442, 30, -9),
+            -- Sea 2
+            ["Raider"] = Vector3.new(-760, 50, 2400),
+            ["Mercenary"] = Vector3.new(-950, 50, 2600),
+            ["Swan Pirate"] = Vector3.new(700, 120, 1200),
+            ["Factory Staff"] = Vector3.new(400, 75, -300),
+            ["Marine Lieutenant"] = Vector3.new(-2800, 75, -3000),
+            ["Marine Captain"] = Vector3.new(-3100, 75, -3200),
+            ["Zombie"] = Vector3.new(-5600, 50, -800),
+            ["Vampire"] = Vector3.new(-6000, 50, -1200),
+            ["Snow Trooper"] = Vector3.new(600, 400, -5300),
+            ["Winter Warrior"] = Vector3.new(1200, 450, -5300),
+            ["Lab Subordinate"] = Vector3.new(-5800, 50, -4500),
+            ["Horned Warrior"] = Vector3.new(-6400, 50, -5800),
+            ["Magma Ninja"] = Vector3.new(-5400, 50, -5900),
+            ["Lava Pirate"] = Vector3.new(-5200, 50, -4800),
+            ["Ship Deckhand"] = Vector3.new(1000, 130, 33000),
+            ["Ship Engineer"] = Vector3.new(900, 130, 33000),
+            ["Ship Steward"] = Vector3.new(900, 130, 33500),
+            ["Ship Officer"] = Vector3.new(900, 180, 33300),
+            ["Arctic Warrior"] = Vector3.new(6000, 30, -6200),
+            ["Snow Lurker"] = Vector3.new(5500, 30, -6800),
+            ["Sea Soldier"] = Vector3.new(-3055, 250, -10145),
+            ["Water Fighter"] = Vector3.new(-3320, 290, -10520),
+            ["Diamond"] = Vector3.new(-1576, 198, 13),
+            ["Jeremy"] = Vector3.new(2316, 460, 786),
+            ["Fajita"] = Vector3.new(-2297, 115, -7108),
+            ["Orbitus"] = Vector3.new(-2297, 115, -7108),
+            ["Smoke Admiral"] = Vector3.new(-5115, 315, -2964),
+            ["Awakened Ice Admiral"] = Vector3.new(6425, 297, -6920),
+            ["Tide Keeper"] = Vector3.new(-3570, 123, -11555),
+            ["Don Swan"] = Vector3.new(2285, 15, 905),
+            ["Darkbeard"] = Vector3.new(3777, 14, -3499),
+            ["Core"] = Vector3.new(448, 199, -441),
+            -- Sea 3
+            ["Pirate Millionaire"] = Vector3.new(-290, 44, 5580),
+            ["Pistol Billionaire"] = Vector3.new(-350, 74, 5940),
+            ["Dragon Crew Warrior"] = Vector3.new(6738, 127, -711),
+            ["Dragon Crew Archer"] = Vector3.new(6688, 378, 326),
+            ["Hydra Enforcer"] = Vector3.new(4540, 1002, -335),
+            ["Venomous Assailant"] = Vector3.new(4650, 1002, 200),
+            ["Female Islander"] = Vector3.new(4690, 725, -490),
+            ["Giant Islander"] = Vector3.new(4520, 725, -240),
+            ["Marine Commodore"] = Vector3.new(2400, 120, -7600),
+            ["Marine Rear Admiral"] = Vector3.new(3560, 124, -7150),
+            ["Fishman Raider"] = Vector3.new(-10850, 332, -8750),
+            ["Fishman Captain"] = Vector3.new(-11000, 332, -9000),
+            ["Forest Pirate"] = Vector3.new(-13270, 332, -7625),
+            ["Mythological Pirate"] = Vector3.new(-13500, 470, -6900),
+            ["Jungle Pirate"] = Vector3.new(-12100, 332, -10500),
+            ["Musketeer Pirate"] = Vector3.new(-13280, 392, -9770),
+            ["Reborn Skeleton"] = Vector3.new(-8763, 142, 6051),
+            ["Living Zombie"] = Vector3.new(-10144, 139, 6175),
+            ["Demonic Soul"] = Vector3.new(-9505, 172, 5148),
+            ["Posessed Mummy"] = Vector3.new(-9582, 6, 6219),
+            ["Cocoa Warrior"] = Vector3.new(21, 74, -12232),
+            ["Chocolate Bar Battler"] = Vector3.new(647, 42, -12401),
+            ["Head Baker"] = Vector3.new(-2272, 52, -12851),
+            ["Baking Staff"] = Vector3.new(-1887, 78, -12998),
+            ["Cookie Crafter"] = Vector3.new(-2374, 38, -12125),
+            ["Cake Guard"] = Vector3.new(-1598, 43, -12244),
+            ["Sun-kissed Warrior"] = Vector3.new(-16347, 64, 984),
+            ["Isle Outlaw"] = Vector3.new(-16100, 55, -500),
+            ["Island Boy"] = Vector3.new(-16800, 55, -1000),
+            ["Isle Champion"] = Vector3.new(-16641, 24, 1044),
+            ["Sun-kissed Champion"] = Vector3.new(-17200, 55, 500),
+            ["Serpent Hunter"] = Vector3.new(-16521, 106, 1488),
+            ["Skull Slayer"] = Vector3.new(-16855, 122, 1478),
+            ["Reef Bandit"] = Vector3.new(11450, -2138, 9700),
+            ["Coral Pirate"] = Vector3.new(11450, -2138, 9700),
+            ["Sea Chanter"] = Vector3.new(11500, -2138, 10200),
+            ["High Disciple"] = Vector3.new(11700, -2138, 10600),
+            ["Deepsea Raider"] = Vector3.new(11500, -2138, 9500),
+            ["Ocean Prophet"] = Vector3.new(11400, -2138, 10200),
+            ["Abyssal Sentinel"] = Vector3.new(11600, -2138, 10600),
+            ["Grand Devotee"] = Vector3.new(11850, -2138, 10800),
+            ["Cake Queen"] = Vector3.new(-710, 382, -11011),
+            ["Soul Reaper"] = Vector3.new(-9515, 164, 5786),
+        }
+
+        local batchKills = 0
+        local batchStartClk = os.clock()
+        ScriptStorage._holdAirUntil = os.clock() + 3.0
+
+        while true do
+            if _G.Stop or not getgenv().AutoKaitun then
+                ScriptStorage._bossHealLift = false
+                return
+            end
+            if opts and opts.StopWhen and opts.StopWhen() then
+                ScriptStorage._bossHealLift = false
+                ScriptStorage._holdAirUntil = os.clock() + 2.5
+                return
+            end
+            if
+                ScriptStorage.Tools["Sweet Chalice"] and safe_getsenv(game.ReplicatedStorage.GuideModule)["_G"]["InCombat"]
+            then
+                TweenController.Create(Vector3.new(0, 0, 0))
+                return
+            end
+
+            ScriptStorage._holdAirUntil = os.clock() + 3.0
+            local mobName = names[1]
+            MonResult = nil
+
             local customTarget = opts and opts.TargetInstance
             local enemiesFolderRoot = Services.Workspace:FindFirstChild("Enemies")
             if
@@ -5435,21 +5607,25 @@ function sigmahub()
             else
                 MonResult = CombatController.Search(names)
             end
+
             if MonResult then
                 LastFound = os.time()
+                mobName = MonResult.Name or mobName
                 local attackTicks = 0
                 local attackTicks2, lastTickTime = 0, os.time()
                 local repMissingSince = nil
                 local noDamageAttempts = MonResult:GetAttribute("NoDamageAttempts") or 0
                 local lastObservedHealth = (MonResult:FindFirstChild("Humanoid") and MonResult.Humanoid.Health) or math.huge
                 local noDamageSince = nil
+                local mobKilled = false
                 while task.wait(0.08) do
-                    if _G.Stop then
+                    if _G.Stop or not getgenv().AutoKaitun then
                         ScriptStorage._bossHealLift = false
                         return
                     end
                     if opts and opts.StopWhen and opts.StopWhen() then
                         ScriptStorage._bossHealLift = false
+                        ScriptStorage._holdAirUntil = os.clock() + 2.5
                         if TweenController and TweenController.Reset then
                             pcall(TweenController.Reset)
                         end
@@ -5462,6 +5638,7 @@ function sigmahub()
                         TweenController.Create(Vector3.new(0, 0, 0))
                         return
                     end
+                    ScriptStorage._holdAirUntil = os.clock() + 3.0
 
                     -- Tự động giữ Haki Buso (Aura) luôn BẬT trong lúc đánh quái (throttle mỗi 3s)
                     local myChar = LocalPlayer.Character
@@ -5478,7 +5655,7 @@ function sigmahub()
                             ScriptStorage._lastRaidDeathAt = os.clock()
                         end
                         if TweenController and TweenController.Reset then
-                            pcall(TweenController.Reset)
+                            pcall(TweenController.Reset, true)
                         end
                         AwaitUntilPlayerLoaded(LocalPlayer)
                         task.wait(0.35)
@@ -5527,6 +5704,7 @@ function sigmahub()
                         if MonResult and MonResult.Name == "Don Swan" then
                             Storage:Set("SwanDefeated", true)
                         end
+                        mobKilled = true
                         break
                     end
 
@@ -5712,161 +5890,85 @@ function sigmahub()
                         end
                     end
                 end
+
+                ScriptStorage._holdAirUntil = os.clock() + 3.0
+                if mobKilled then
+                    batchKills = batchKills + 1
+                end
+                if not continuousChain then
+                    return
+                end
+                if opts and opts.StopWhen and opts.StopWhen() then
+                    ScriptStorage._holdAirUntil = os.clock() + 2.5
+                    return
+                end
+                if _G.Stop or not getgenv().AutoKaitun then
+                    return
+                end
+                if not (opts and opts.IsRaid) and typeof(IsInActiveRaid) == "function" and IsInActiveRaid() then
+                    ScriptStorage._holdAirUntil = os.clock() + 2.5
+                    return
+                end
+                if initialClaimedQuest ~= nil and typeof(GetCurrentClaimQuest) == "function" then
+                    local okCurQ, curQ = pcall(GetCurrentClaimQuest)
+                    if okCurQ and curQ == nil then
+                        ScriptStorage._holdAirUntil = os.clock() + 2.5
+                        return
+                    end
+                end
+                if batchKills >= 6 or (os.clock() - batchStartClk) >= 12 then
+                    ScriptStorage._holdAirUntil = os.clock() + 2.5
+                    return
+                end
+                task.wait(0.04)
             elseif not useNearest then
+                local waitMob = tostring(mobName or names[1] or "")
                 local nowTime = os.time()
                 if
                     not ScriptStorage._lastNoMobWaitAt
                     or (nowTime - ScriptStorage._lastNoMobWaitAt) > 8
-                    or ScriptStorage._lastNoMobTarget ~= mobName
+                    or ScriptStorage._lastNoMobTarget ~= waitMob
                 then
                     LastFound = nowTime
                 end
                 ScriptStorage._lastNoMobWaitAt = nowTime
-                ScriptStorage._lastNoMobTarget = mobName
+                ScriptStorage._lastNoMobTarget = waitMob
                 if (nowTime - LastFound) > 240 then
                     LastFound = nowTime
-                    DebugLog("Mob spawn wait reset (no auto-hop):", mobName)
+                    DebugLog("Mob spawn wait reset (no auto-hop):", waitMob)
+                    ScriptStorage._holdAirUntil = os.clock() + 2.5
                     return
                 end
-                local KnownMobPositions = {
-                    -- Sea 1
-                    ["Bandit"] = Vector3.new(1145, 17, 1634),
-                    ["Monkey"] = Vector3.new(-1496, 23, 137),
-                    ["Gorilla"] = Vector3.new(-1240, 7, -500),
-                    ["Gorilla King"] = Vector3.new(-1130, 15, -490),
-                    ["Pirate"] = Vector3.new(-1215, 5, 3915),
-                    ["Brute"] = Vector3.new(-1145, 15, 4350),
-                    ["Bobby"] = Vector3.new(-1130, 15, 4150),
-                    ["Desert Bandit"] = Vector3.new(930, 7, 4480),
-                    ["Desert Officer"] = Vector3.new(1570, 4, 4370),
-                    ["Snow Bandit"] = Vector3.new(1285, 106, -1440),
-                    ["Snowman"] = Vector3.new(1200, 106, -1500),
-                    ["Chief Petty Officer"] = Vector3.new(-4870, 21, 4260),
-                    ["Sky Bandit"] = Vector3.new(-4980, 278, -2830),
-                    ["Dark Master"] = Vector3.new(-5250, 388, -2250),
-                    ["Prisoner"] = Vector3.new(5030, 2, 475),
-                    ["Dangerous Prisoner"] = Vector3.new(5540, 2, 740),
-                    ["Toga Warrior"] = Vector3.new(-1820, 7, -2760),
-                    ["Gladiator"] = Vector3.new(-1390, 7, -3150),
-                    ["Military Soldier"] = Vector3.new(-5410, 11, 8450),
-                    ["Mil. Soldier"] = Vector3.new(-5410, 11, 8450),
-                    ["Military Spy"] = Vector3.new(-5810, 77, 8820),
-                    ["Mil. Spy"] = Vector3.new(-5810, 77, 8820),
-                    ["Fishman Warrior"] = Vector3.new(60850, 19, 1500),
-                    ["Fishman Commando"] = Vector3.new(61800, 19, 1470),
-                    ["God's Guard"] = Vector3.new(-7680, 5600, -440),
-                    ["Gods Guard"] = Vector3.new(-7680, 5600, -440),
-                    ["Shanda"] = Vector3.new(-7685, 5545, -500),
-                    ["Royal Squad"] = Vector3.new(-7660, 5607, -1460),
-                    ["Royal Soldier"] = Vector3.new(-7800, 5607, -1790),
-                    ["Galley Pirate"] = Vector3.new(5590, 40, 3980),
-                    ["Galley Captain"] = Vector3.new(5650, 40, 4920),
-                    ["Mob Leader"] = Vector3.new(-2850, 7, 5350),
-                    ["Saber Expert"] = Vector3.new(-1442, 30, -9),
-                    -- Sea 2
-                    ["Raider"] = Vector3.new(-760, 50, 2400),
-                    ["Mercenary"] = Vector3.new(-950, 50, 2600),
-                    ["Swan Pirate"] = Vector3.new(700, 120, 1200),
-                    ["Factory Staff"] = Vector3.new(400, 75, -300),
-                    ["Marine Lieutenant"] = Vector3.new(-2800, 75, -3000),
-                    ["Marine Captain"] = Vector3.new(-3100, 75, -3200),
-                    ["Zombie"] = Vector3.new(-5600, 50, -800),
-                    ["Vampire"] = Vector3.new(-6000, 50, -1200),
-                    ["Snow Trooper"] = Vector3.new(600, 400, -5300),
-                    ["Winter Warrior"] = Vector3.new(1200, 450, -5300),
-                    ["Lab Subordinate"] = Vector3.new(-5800, 50, -4500),
-                    ["Horned Warrior"] = Vector3.new(-6400, 50, -5800),
-                    ["Magma Ninja"] = Vector3.new(-5400, 50, -5900),
-                    ["Lava Pirate"] = Vector3.new(-5200, 50, -4800),
-                    ["Ship Deckhand"] = Vector3.new(1000, 130, 33000),
-                    ["Ship Engineer"] = Vector3.new(900, 130, 33000),
-                    ["Ship Steward"] = Vector3.new(900, 130, 33500),
-                    ["Ship Officer"] = Vector3.new(900, 180, 33300),
-                    ["Arctic Warrior"] = Vector3.new(6000, 30, -6200),
-                    ["Snow Lurker"] = Vector3.new(5500, 30, -6800),
-                    ["Sea Soldier"] = Vector3.new(-3000, 50, -10000),
-                    ["Water Fighter"] = Vector3.new(-3400, 50, -10500),
-                    ["Diamond"] = Vector3.new(-1576, 198, 13),
-                    ["Jeremy"] = Vector3.new(2316, 460, 786),
-                    ["Fajita"] = Vector3.new(-2297, 115, -7108),
-                    ["Orbitus"] = Vector3.new(-2297, 115, -7108),
-                    ["Smoke Admiral"] = Vector3.new(-5115, 315, -2964),
-                    ["Awakened Ice Admiral"] = Vector3.new(6425, 297, -6920),
-                    ["Tide Keeper"] = Vector3.new(-3570, 123, -11555),
-                    ["Don Swan"] = Vector3.new(2285, 15, 905),
-                    ["Darkbeard"] = Vector3.new(3777, 14, -3499),
-                    ["Core"] = Vector3.new(448, 199, -441),
-                    -- Sea 3
-                    ["Pirate Millionaire"] = Vector3.new(-290, 44, 5580),
-                    ["Pistol Billionaire"] = Vector3.new(-350, 74, 5940),
-                    ["Dragon Crew Warrior"] = Vector3.new(6738, 127, -711),
-                    ["Dragon Crew Archer"] = Vector3.new(6688, 378, 326),
-                    ["Hydra Enforcer"] = Vector3.new(4540, 1002, -335),
-                    ["Venomous Assailant"] = Vector3.new(4650, 1002, 200),
-                    ["Female Islander"] = Vector3.new(4690, 725, -490),
-                    ["Giant Islander"] = Vector3.new(4520, 725, -240),
-                    ["Marine Commodore"] = Vector3.new(2400, 120, -7600),
-                    ["Marine Rear Admiral"] = Vector3.new(3560, 124, -7150),
-                    ["Fishman Raider"] = Vector3.new(-10850, 332, -8750),
-                    ["Fishman Captain"] = Vector3.new(-11000, 332, -9000),
-                    ["Forest Pirate"] = Vector3.new(-13270, 332, -7625),
-                    ["Mythological Pirate"] = Vector3.new(-13500, 470, -6900),
-                    ["Jungle Pirate"] = Vector3.new(-12100, 332, -10500),
-                    ["Musketeer Pirate"] = Vector3.new(-13280, 392, -9770),
-                    ["Reborn Skeleton"] = Vector3.new(-8763, 142, 6051),
-                    ["Living Zombie"] = Vector3.new(-10144, 139, 6175),
-                    ["Demonic Soul"] = Vector3.new(-9505, 172, 5148),
-                    ["Posessed Mummy"] = Vector3.new(-9582, 6, 6219),
-                    ["Cocoa Warrior"] = Vector3.new(21, 74, -12232),
-                    ["Chocolate Bar Battler"] = Vector3.new(647, 42, -12401),
-                    ["Head Baker"] = Vector3.new(-2272, 52, -12851),
-                    ["Baking Staff"] = Vector3.new(-1887, 78, -12998),
-                    ["Cookie Crafter"] = Vector3.new(-2374, 38, -12125),
-                    ["Cake Guard"] = Vector3.new(-1598, 43, -12244),
-                    ["Sun-kissed Warrior"] = Vector3.new(-16347, 64, 984),
-                    ["Isle Outlaw"] = Vector3.new(-16100, 55, -500),
-                    ["Island Boy"] = Vector3.new(-16800, 55, -1000),
-                    ["Isle Champion"] = Vector3.new(-16641, 24, 1044),
-                    ["Sun-kissed Champion"] = Vector3.new(-17200, 55, 500),
-                    ["Serpent Hunter"] = Vector3.new(-16521, 106, 1488),
-                    ["Skull Slayer"] = Vector3.new(-16855, 122, 1478),
-                    ["Reef Bandit"] = Vector3.new(11450, -2138, 9700),
-                    ["Coral Pirate"] = Vector3.new(11450, -2138, 9700),
-                    ["Sea Chanter"] = Vector3.new(11500, -2138, 10200),
-                    ["High Disciple"] = Vector3.new(11700, -2138, 10600),
-                    ["Deepsea Raider"] = Vector3.new(11500, -2138, 9500),
-                    ["Ocean Prophet"] = Vector3.new(11400, -2138, 10200),
-                    ["Abyssal Sentinel"] = Vector3.new(11600, -2138, 10600),
-                    ["Grand Devotee"] = Vector3.new(11850, -2138, 10800),
-                    ["Cake Queen"] = Vector3.new(-710, 382, -11011),
-                    ["Soul Reaper"] = Vector3.new(-9515, 164, 5786),
-                }
 
-                local regionList = ScriptStorage.MobRegions[mobName]
+                ScriptStorage._mobRegionFromFallback = ScriptStorage._mobRegionFromFallback or {}
+                local regionList = ScriptStorage.MobRegions[waitMob]
                 if not regionList then
                     for k, v in pairs(ScriptStorage.MobRegions) do
-                        if MatchesTargetMobName(k, { mobName }) then
+                        if MatchesTargetMobName(k, names) then
                             regionList = v
                             break
                         end
                     end
                 end
-                if not regionList then
+                if not regionList or ScriptStorage._mobRegionFromFallback[waitMob] then
                     local worldOrigin = Services.Workspace and Services.Workspace:FindFirstChild("_WorldOrigin")
                     local enemySpawns = worldOrigin and worldOrigin:FindFirstChild("EnemySpawns")
                     if enemySpawns then
                         local collectedSpawns = {}
                         for _, sp in ipairs(enemySpawns:GetChildren()) do
-                            if MatchesTargetMobName(sp.Name, { mobName }) then
-                                local spPos = sp:IsA("BasePart") and sp.Position or (pcall(function() return sp:GetPivot().Position end) and sp:GetPivot().Position)
-                                if typeof(spPos) == "Vector3" then
+                            if MatchesTargetMobName(sp.Name, names) then
+                                local okSp, spPos = pcall(function()
+                                    return sp:IsA("BasePart") and sp.Position or sp:GetPivot().Position
+                                end)
+                                if okSp and typeof(spPos) == "Vector3" then
                                     table.insert(collectedSpawns, spPos)
                                 end
                             end
                         end
                         if #collectedSpawns > 0 then
                             regionList = collectedSpawns
-                            ScriptStorage.MobRegions[mobName] = collectedSpawns
+                            ScriptStorage.MobRegions[waitMob] = collectedSpawns
+                            ScriptStorage._mobRegionFromFallback[waitMob] = nil
                         end
                     end
                 end
@@ -5875,14 +5977,19 @@ function sigmahub()
                     local wsEnemies = Services.Workspace and Services.Workspace:FindFirstChild("Enemies")
                     if wsEnemies then
                         for _, cand in ipairs(wsEnemies:GetChildren()) do
-                            if MatchesTargetMobName(cand.Name, { mobName }) and (cand:GetAttribute("FailureCount") or 0) < 3 then
+                            if MatchesTargetMobName(cand.Name, names) and (cand:GetAttribute("FailureCount") or 0) < 3 then
                                 foundNpc = cand
                                 break
                             end
                         end
                     end
                     if not foundNpc then
-                        foundNpc = game.ReplicatedStorage:FindFirstChild(mobName)
+                        for _, candName in ipairs(names) do
+                            foundNpc = game.ReplicatedStorage:FindFirstChild(tostring(candName))
+                            if foundNpc then
+                                break
+                            end
+                        end
                     end
                     if foundNpc then
                         local okPos, pos = pcall(function()
@@ -5890,16 +5997,19 @@ function sigmahub()
                         end)
                         if okPos and pos and pos.Magnitude > 50 then
                             regionList = { pos }
+                            ScriptStorage._mobRegionFromFallback[waitMob] = true
                         end
                     end
                 end
                 if not regionList then
-                    if KnownMobPositions[mobName] then
-                        regionList = { KnownMobPositions[mobName] }
+                    if KnownMobPositions[waitMob] then
+                        regionList = { KnownMobPositions[waitMob] }
+                        ScriptStorage._mobRegionFromFallback[waitMob] = true
                     else
                         for k, v in pairs(KnownMobPositions) do
-                            if MatchesTargetMobName(k, { mobName }) then
+                            if MatchesTargetMobName(k, names) then
                                 regionList = { v }
+                                ScriptStorage._mobRegionFromFallback[waitMob] = true
                                 break
                             end
                         end
@@ -5910,32 +6020,76 @@ function sigmahub()
                     local npcPos = (typeof(npcCf) == "CFrame" and npcCf.Position) or (typeof(npcCf) == "Vector3" and npcCf)
                     if npcPos then
                         regionList = { npcPos }
+                        ScriptStorage._mobRegionFromFallback[waitMob] = true
                     end
                 end
                 if not regionList then
                     Report(
                         "Lỗi dữ liệu quái vật: Quái "
-                            .. tostring(mobName)
+                            .. tostring(waitMob)
                             .. " không có dữ liệu tọa độ hồi sinh!",
                         "LỖI GAME"
                     )
                     return
                 end
-                local chosenPos
-                if not regionList[CombatController.CurrentIndex] then
-                    CombatController.CurrentIndex = 1
+
+                local patrolStart = os.clock()
+                local foundNextMob = false
+                while (os.clock() - patrolStart) < 4.5 do
+                    if _G.Stop or not getgenv().AutoKaitun then
+                        return
+                    end
+                    if opts and opts.StopWhen and opts.StopWhen() then
+                        ScriptStorage._holdAirUntil = os.clock() + 2.5
+                        return
+                    end
+                    if not (opts and opts.IsRaid) and typeof(IsInActiveRaid) == "function" and IsInActiveRaid() then
+                        ScriptStorage._holdAirUntil = os.clock() + 2.5
+                        return
+                    end
+                    local myCharW = LocalPlayer.Character
+                    local myHumW = myCharW and myCharW:FindFirstChildOfClass("Humanoid")
+                    if not myCharW or not myHumW or myHumW.Health <= 0 then
+                        if TweenController and TweenController.Reset then
+                            pcall(TweenController.Reset, true)
+                        end
+                        return
+                    end
+
+                    ScriptStorage._holdAirUntil = os.clock() + 3.0
+                    if not regionList[CombatController.CurrentIndex] then
+                        CombatController.CurrentIndex = 1
+                    end
+                    local chosenPos = regionList[CombatController.CurrentIndex]
+                    local chosenVec = (typeof(chosenPos) == "CFrame" and chosenPos.Position) or chosenPos
+                    local waitHoverY = 28
+                    if (waitMob == "Water Fighter" or waitMob == "Sea Soldier") and chosenVec.Y < 200 then
+                        waitHoverY = 275 - chosenVec.Y
+                    end
+                    local targetWaitPos = chosenVec + Vector3.new(0, waitHoverY, 0)
+                    if CaculateDistance(targetWaitPos) > 250 then
+                        LastFound = os.time()
+                    end
+                    TweenController.Create(targetWaitPos)
+                    if CaculateDistance(targetWaitPos) < 35 then
+                        CombatController.CurrentIndex = CombatController.CurrentIndex + 1
+                    end
+
+                    local spawnedMob = CombatController.Search(names)
+                    if spawnedMob then
+                        foundNextMob = true
+                        break
+                    end
+                    task.wait(0.15)
                 end
-                chosenPos = regionList[CombatController.CurrentIndex]
-                local chosenVec = (typeof(chosenPos) == "CFrame" and chosenPos.Position) or chosenPos
-                local targetWaitPos = chosenVec + Vector3.new(0, 28, 0)
-                if CaculateDistance(targetWaitPos) > 250 then
-                    LastFound = os.time()
+
+                if not foundNextMob then
+                    ScriptStorage._holdAirUntil = os.clock() + 2.5
+                    return
                 end
-                TweenController.Create(targetWaitPos)
-                if CaculateDistance(targetWaitPos) < 35 then
-                    CombatController.CurrentIndex = CombatController.CurrentIndex + 1
-                end
-                break
+            else
+                ScriptStorage._holdAirUntil = os.clock() + 2.5
+                return
             end
         end
     end
@@ -11605,10 +11759,16 @@ function sigmahub()
             ["Spike"] = 180000,
             ["Flame"] = 250000,
             ["Falcon"] = 300000,
+            ["Ice"] = 350000,
             ["Sand"] = 420000,
+            ["Dark"] = 500000,
             ["Eagle"] = 550000,
             ["Diamond"] = 600000,
+            ["Light"] = 650000,
             ["Rubber"] = 750000,
+            ["Barrier"] = 800000,
+            ["Ghost"] = 940000,
+            ["Magma"] = 960000,
         }
 
         if not ScriptStorage._fruitPriceCache or (os.time() - (ScriptStorage._fruitPriceCacheAt or 0) > 300) then
@@ -11635,16 +11795,21 @@ function sigmahub()
         end
         local livePrices = ScriptStorage._fruitPriceCache or {}
 
-        local function ExtractBaseFruitName(rawName, isStrictBloxFruit)
+        local function ExtractBaseFruitName(rawName, isStrictBloxFruit, allowHighTier)
             if not rawName then return nil end
             local s = tostring(rawName)
             local can = CanonicalFruitKey(s)
-            if can == "" or highTierMap[can] or protectedCanonical[can] then
+            if can == "" then
                 return nil
             end
-            for _, high in ipairs(highTierFruits) do
-                if s == high or s == (high .. " Fruit") or s == (high .. "-" .. high) or string.find(s, "^" .. high:gsub("%-", "%%-") .. "[%-%s]") then
-                    return nil
+            if not allowHighTier and (highTierMap[can] or protectedCanonical[can]) then
+                return nil
+            end
+            if not allowHighTier then
+                for _, high in ipairs(highTierFruits) do
+                    if s == high or s == (high .. " Fruit") or s == (high .. "-" .. high) or string.find(s, "^" .. high:gsub("%-", "%%-") .. "[%-%s]") then
+                        return nil
+                    end
                 end
             end
             local base = nil
@@ -11660,30 +11825,33 @@ function sigmahub()
                 return nil
             end
             local baseCan = CanonicalFruitKey(base)
-            if baseCan == "" or highTierMap[baseCan] or protectedCanonical[baseCan] then
+            if baseCan == "" then
+                return nil
+            end
+            if not allowHighTier and (highTierMap[baseCan] or protectedCanonical[baseCan]) then
                 return nil
             end
             return base
         end
 
-        -- Bảo vệ mọi trái >= 1,000,000 Beli (Quake trở lên) khỏi bị đốt nhầm làm Chip Raid
+        -- Bảo vệ mọi trái >= 1,000,000 Beli (Quake trở lên) khỏi bị đốt nhầm từ rương
         local maxAllowedPrice = 999999
 
-        local function ResolveRaidableCandidate(rawName, rawPrice, isStrictBloxFruit)
-            local base = ExtractBaseFruitName(rawName, isStrictBloxFruit)
+        local function ResolveRaidableCandidate(rawName, rawPrice, isStrictBloxFruit, allowHighTier, allowAnyPrice)
+            local base = ExtractBaseFruitName(rawName, isStrictBloxFruit, allowHighTier)
             if not base then return nil, nil end
             local price = tonumber(rawPrice) or 0
             if price <= 0 then
                 price = livePrices[tostring(rawName)] or livePrices[base] or fruitBasePrices[base] or 0
             end
             local isKnownTrash = (fruitBasePrices[base] ~= nil)
-            if not isKnownTrash and not (isStrictBloxFruit and price > 0 and price <= maxAllowedPrice) then
+            if not allowAnyPrice and not isKnownTrash and not (isStrictBloxFruit and price > 0 and price <= maxAllowedPrice) then
                 return nil, nil
             end
             if price <= 0 then
                 price = 999999
             end
-            if price > maxAllowedPrice then
+            if not allowAnyPrice and price > maxAllowedPrice then
                 return nil, nil
             end
             return base, price
@@ -11710,21 +11878,35 @@ function sigmahub()
             table.insert(candidates, entry)
         end
 
-        -- 1. Chỉ lấy trái rác cấp thấp dư trong Backpack (KHÔNG lấy trái đang cầm trên tay Character để tránh lấy nhầm trái người chơi sắp ăn)
+        -- 1. Ưu tiên tuyệt đối trái vật lý dư đang cầm trên tay (Character) hoặc trong túi (Backpack)
+        -- (Tránh gọi LoadFruit từ rương gây lỗi "Không thể cầm nhiều trái Blox cùng một lúc.")
         local lp = game.Players.LocalPlayer
         local checkTools = {}
-        if lp and lp:FindFirstChild("Backpack") then
-            for _, t in ipairs(lp.Backpack:GetChildren()) do
-                if t:IsA("Tool") and (t.ToolTip == "Blox Fruit" or string.sub(t.Name, -6) == " Fruit") then
-                    table.insert(checkTools, t)
+        local function CollectPhysicalFruitTools(container)
+            if not container then return end
+            for _, t in ipairs(container:GetChildren()) do
+                if t:IsA("Tool") then
+                    local h = t:FindFirstChild("Handle")
+                    local hasEat = h ~= nil and h:FindFirstChild("Eat") ~= nil
+                    local endsFruit = string.sub(tostring(t.Name), -6) == " Fruit"
+                    if hasEat or endsFruit then
+                        table.insert(checkTools, t)
+                    end
                 end
             end
         end
+        if lp then
+            CollectPhysicalFruitTools(lp:FindFirstChild("Backpack"))
+            CollectPhysicalFruitTools(lp.Character)
+        end
         for _, t in ipairs(checkTools) do
             local origName = t:GetAttribute("OriginalName") or t.Name
-            local base, price = ResolveRaidableCandidate(origName, nil, true)
+            local storeFailed = ScriptStorage._storeFruitCooldown
+                and ((ScriptStorage._storeFruitCooldown[origName] or 0) > os.clock()
+                    or (ScriptStorage._storeFruitCooldown[t.Name] or 0) > os.clock())
+            local base, price = ResolveRaidableCandidate(origName, nil, true, true, storeFailed)
             if not base then
-                base, price = ResolveRaidableCandidate(t.Name, nil, true)
+                base, price = ResolveRaidableCandidate(t.Name, nil, true, true, storeFailed)
             end
             if base and price then
                 AddCandidate({
@@ -11736,6 +11918,7 @@ function sigmahub()
                     Value = price,
                     SortPrice = price,
                     IsPhysical = true,
+                    ToolRef = t,
                 })
             end
         end
@@ -11871,15 +12054,15 @@ function sigmahub()
             return {}
         end
 
-        -- 5. Sắp xếp từ giá trị THẤP ĐẾN CAO (Rocket -> Spin -> Blade/Chop -> Spring -> ... -> Magma/Quake)
+        -- 5. Luôn ưu tiên trái đang cầm trên tay/Backpack TRƯỚC, sau đó mới sắp xếp trái trong rương từ thấp đến cao
         table.sort(candidates, function(a, b)
+            if a.IsPhysical ~= b.IsPhysical then
+                return a.IsPhysical == true
+            end
             local pa = tonumber(a.SortPrice) or math.huge
             local pb = tonumber(b.SortPrice) or math.huge
             if pa ~= pb then
                 return pa < pb
-            end
-            if a.IsPhysical ~= b.IsPhysical then
-                return a.IsPhysical == true
             end
             return tostring(a.Name) < tostring(b.Name)
         end)
@@ -12302,7 +12485,7 @@ function sigmahub()
                         if directSci and checkNpcModel(directSci, 700) then
                             -- found direct workspace.NPCs["Mysterious Scientist"]
                         else
-                            for _, m in ipairs(wsNpcs:GetChildren()) do
+                            for _, m in ipairs(wsNpcs:GetDescendants()) do
                                 if checkNpcModel(m, 500) then break end
                             end
                         end
@@ -12311,16 +12494,8 @@ function sigmahub()
                         local mapFolder = workspace:FindFirstChild("Map")
                         local isl = (mapFolder and mapFolder:FindFirstChild(islandName)) or workspace:FindFirstChild(islandName)
                         if isl then
-                            local islNpcs = isl:FindFirstChild("NPCs")
-                            if islNpcs then
-                                for _, m in ipairs(islNpcs:GetChildren()) do
-                                    if checkNpcModel(m, 500) then break end
-                                end
-                            else
-                                local directIslSci = isl:FindFirstChild("Mysterious Scientist", true)
-                                if directIslSci then
-                                    checkNpcModel(directIslSci, 500)
-                                end
+                            for _, m in ipairs(isl:GetDescendants()) do
+                                if checkNpcModel(m, 500) then break end
                             end
                         end
                     end
@@ -12331,21 +12506,17 @@ function sigmahub()
                         end
                     end
                     if not sciNpc then
-                        local bestD = 55
+                        local bestD = 120
                         pcall(function()
-                            local seenMdl = {}
-                            for _, part in ipairs(workspace:GetPartBoundsInRadius(npcAnchor, 55)) do
+                            for _, part in ipairs(workspace:GetPartBoundsInRadius(npcAnchor, 120)) do
                                 local mdl = part:FindFirstAncestorOfClass("Model")
-                                if mdl and not seenMdl[mdl] and mdl ~= (lpRaid and lpRaid.Character) then
-                                    seenMdl[mdl] = true
-                                    if mdl:FindFirstChildOfClass("Humanoid") or mdl:FindFirstChildWhichIsA("ProximityPrompt", true) then
-                                        local okP, piv = pcall(function() return mdl:GetPivot() end)
-                                        if okP and piv then
-                                            local d = (piv.Position - npcAnchor).Magnitude
-                                            if d < bestD then
-                                                bestD = d
-                                                sciNpc, sciCf = mdl, piv
-                                            end
+                                if mdl and mdl ~= (lpRaid and lpRaid.Character) and (mdl:FindFirstChildOfClass("Humanoid") or mdl:FindFirstChildWhichIsA("ProximityPrompt", true)) then
+                                    local okP, piv = pcall(function() return mdl:GetPivot() end)
+                                    if okP and piv then
+                                        local d = (piv.Position - npcAnchor).Magnitude
+                                        if d < bestD then
+                                            bestD = d
+                                            sciNpc, sciCf = mdl, piv
                                         end
                                     end
                                 end
@@ -12355,7 +12526,7 @@ function sigmahub()
                     if not sciCf then
                         local rsNpcs = game:GetService("ReplicatedStorage"):FindFirstChild("NPCs")
                         if rsNpcs then
-                            for _, m in ipairs(rsNpcs:GetChildren()) do
+                            for _, m in ipairs(rsNpcs:GetDescendants()) do
                                 if checkNpcModel(m, 600) then
                                     sciNpc = nil
                                     break
@@ -12594,17 +12765,9 @@ function sigmahub()
 
                     local knownVisibleSet = {}
                     pcall(function()
-                        for _, child in ipairs(pg:GetChildren()) do
-                            if (child:IsA("GuiObject") or child:IsA("ScreenGui")) and isGuiVis(child) then
-                                knownVisibleSet[child] = true
-                            end
-                        end
-                        local mainG = pg:FindFirstChild("Main")
-                        if mainG then
-                            for _, child in ipairs(mainG:GetChildren()) do
-                                if child:IsA("GuiObject") and isGuiVis(child) then
-                                    knownVisibleSet[child] = true
-                                end
+                        for _, desc in ipairs(pg:GetDescendants()) do
+                            if (desc:IsA("GuiObject") or desc:IsA("ScreenGui")) and isGuiVis(desc) then
+                                knownVisibleSet[desc] = true
                             end
                         end
                     end)
@@ -12641,49 +12804,14 @@ function sigmahub()
                         return hasEat and (hasDropOrStore or string.find(fullTxt, "fruit", 1, true) ~= nil or string.find(fullTxt, "trái", 1, true) ~= nil)
                     end
 
-                    local _lastRaidGuiScanAt = 0
-                    local _cachedRaidGui, _cachedRaidGuiKind = nil, nil
-                    local function isMainDialogueOpenFast()
+                    local function findRaidOrDialogueGui()
                         local mainGui = pg:FindFirstChild("Main")
                         local dlg = mainGui and mainGui:FindFirstChild("Dialogue")
                         if dlg and isGuiVis(dlg) and not isFruitActionPromptGui(dlg) then
-                            return dlg
+                            return dlg, "dialogue"
                         end
-                        return nil
-                    end
-                    local function findRaidOrDialogueGui(forceRefresh)
-                        local fastDlg = isMainDialogueOpenFast()
-                        if fastDlg then
-                            return fastDlg, "dialogue"
-                        end
-                        local nowScan = os.clock()
-                        if not forceRefresh and (nowScan - _lastRaidGuiScanAt) < 0.25 then
-                            if _cachedRaidGui and _cachedRaidGui.Parent and isGuiVis(_cachedRaidGui) then
-                                return _cachedRaidGui, _cachedRaidGuiKind
-                            end
-                            return nil, nil
-                        end
-                        _lastRaidGuiScanAt = nowScan
-                        _cachedRaidGui, _cachedRaidGuiKind = nil, nil
-
-                        -- Chi quet cac child cap 1 cua PlayerGui va Main (khong quet O(N^2) toan PlayerGui)
-                        local rootsToCheck = {}
-                        for _, child in ipairs(pg:GetChildren()) do
-                            if (child:IsA("ScreenGui") or child:IsA("GuiObject")) and not isIgnoredGuiName(child) then
-                                table.insert(rootsToCheck, child)
-                            end
-                        end
-                        local mainGui = pg:FindFirstChild("Main")
-                        if mainGui then
-                            for _, child in ipairs(mainGui:GetChildren()) do
-                                if child:IsA("GuiObject") and not isIgnoredGuiName(child) then
-                                    table.insert(rootsToCheck, child)
-                                end
-                            end
-                        end
-
-                        for _, g in ipairs(rootsToCheck) do
-                            if isGuiVis(g) and not isFruitActionPromptGui(g) then
+                        for _, g in ipairs(pg:GetDescendants()) do
+                            if (g:IsA("GuiObject") or g:IsA("ScreenGui")) and isGuiVis(g) and not isIgnoredGuiName(g) and not isFruitActionPromptGui(g) then
                                 local gName = string.lower(tostring(g.Name or ""))
                                 if string.find(gName, "raid", 1, true)
                                     or string.find(gName, "microchip", 1, true)
@@ -12692,42 +12820,50 @@ function sigmahub()
                                     or gName == "dialogue"
                                 then
                                     if g:FindFirstChildWhichIsA("GuiButton", true) then
-                                        _cachedRaidGui, _cachedRaidGuiKind = g, g.Name
                                         return g, g.Name
                                     end
                                 end
                             end
                         end
-
-                        for _, g in ipairs(rootsToCheck) do
-                            if not knownVisibleSet[g] and isGuiVis(g) and not isFruitActionPromptGui(g) then
+                        for _, g in ipairs(pg:GetDescendants()) do
+                            if (g:IsA("GuiObject") or g:IsA("ScreenGui")) and not knownVisibleSet[g] and isGuiVis(g) and not isIgnoredGuiName(g) and not isFruitActionPromptGui(g) then
                                 local hasOpt = g:FindFirstChild("Option1", true) or g:FindFirstChild("Cancel", true)
                                 if hasOpt and isGuiVis(hasOpt, g) then
-                                    _cachedRaidGui, _cachedRaidGuiKind = g, "new:" .. g.Name
-                                    return g, _cachedRaidGuiKind
+                                    return g, "new:" .. g.Name
                                 end
-                                local scannedBtns = 0
+                                local btnCount = 0
+                                local hasRaidWord = false
                                 for _, b in ipairs(g:GetDescendants()) do
                                     if b:IsA("GuiButton") and isGuiVis(b, g) then
-                                        scannedBtns = scannedBtns + 1
+                                        btnCount = btnCount + 1
                                         local bLow = normLow(readBtnTxt(b))
                                         if string.find(bLow, "raid", 1, true)
                                             or string.find(bLow, "tập kích", 1, true)
                                             or string.find(bLow, "tap kich", 1, true)
+                                            or string.find(bLow, "năng lực", 1, true)
                                             or string.find(bLow, "chip", 1, true)
                                             or string.find(bLow, "vi mạch", 1, true)
-                                            or string.find(bLow, "microchip", 1, true)
+                                            or string.find(bLow, "normal", 1, true)
+                                            or string.find(bLow, "thường", 1, true)
                                             or string.find(bLow, "flame", 1, true)
                                             or string.find(bLow, "ngọn lửa", 1, true)
+                                            or string.find(bLow, "lửa", 1, true)
+                                            or string.find(bLow, "fruit", 1, true)
+                                            or string.find(bLow, "trái", 1, true)
+                                            or string.find(bLow, "đổi", 1, true)
+                                            or string.find(bLow, "mua", 1, true)
                                             or string.find(bLow, "100,000", 1, true)
                                             or string.find(bLow, "100.000", 1, true)
+                                            or string.find(bLow, "beli", 1, true)
+                                            or string.find(bLow, "buy", 1, true)
                                             or string.find(bLow, "exchange", 1, true)
+                                            or string.find(bLow, "xác nhận", 1, true)
+                                            or string.find(bLow, "confirm", 1, true)
                                         then
-                                            _cachedRaidGui, _cachedRaidGuiKind = g, "new:" .. g.Name
-                                            return g, _cachedRaidGuiKind
+                                            hasRaidWord = true
                                         end
-                                        if scannedBtns >= 25 then
-                                            break
+                                        if hasRaidWord and btnCount >= 1 then
+                                            return g, "new:" .. g.Name
                                         end
                                     end
                                 end
@@ -12833,10 +12969,10 @@ function sigmahub()
                             for _, d in ipairs(obj:GetDescendants()) do
                                 if d:IsA("ProximityPrompt") then
                                     firePromptFull(d)
-                                    if isMainDialogueOpenFast() then return true end
+                                    if findRaidOrDialogueGui() then return true end
                                 elseif d:IsA("BillboardGui") then
                                     tryClickBillboard(d)
-                                    if isMainDialogueOpenFast() then return true end
+                                    if findRaidOrDialogueGui() then return true end
                                 elseif d:IsA("ClickDetector") and typeof(fireclickdetector) == "function" then
                                     pcall(fireclickdetector, d)
                                     pcall(fireclickdetector, d, 0)
@@ -12853,12 +12989,12 @@ function sigmahub()
                                 if scanObjInteractions(part) then return end
                             end
                         end)
-                        if findRaidOrDialogueGui(true) then return end
+                        if findRaidOrDialogueGui() then return end
 
                         local function scanUiPromptRoot(rootGui, matchOnly)
                             if not rootGui then return end
                             for _, d in ipairs(rootGui:GetDescendants()) do
-                                if isMainDialogueOpenFast() then return end
+                                if findRaidOrDialogueGui() then return end
                                 if d:IsA("ProximityPrompt") then
                                     firePromptFull(d)
                                 elseif d:IsA("BillboardGui") and d.Enabled then
@@ -12882,9 +13018,9 @@ function sigmahub()
                             end
                         end
                         pcall(function() scanUiPromptRoot(pg:FindFirstChild("ProximityPrompts"), false) end)
-                        if findRaidOrDialogueGui(true) then return end
+                        if findRaidOrDialogueGui() then return end
                         pcall(function() scanUiPromptRoot(game:GetService("CoreGui"):FindFirstChild("ProximityPrompts"), false) end)
-                        if findRaidOrDialogueGui(true) then return end
+                        if findRaidOrDialogueGui() then return end
 
                         pcall(function()
                             local vim = game:GetService("VirtualInputManager")
@@ -13048,10 +13184,10 @@ function sigmahub()
                         if not activeGui then
                             triggerScientistInteract()
                             uiLog = openedOnce and ("closed(" .. table.concat(clickHistory, ">") .. ")") or "no-gui"
-                            local waitOpenEnd = os.clock() + 0.6
+                            local waitOpenEnd = os.clock() + 0.5
                             repeat
-                                task.wait(0.2)
-                            until findRaidOrDialogueGui(false) ~= nil or os.clock() >= waitOpenEnd or _G.Stop
+                                task.wait(0.1)
+                            until findRaidOrDialogueGui() ~= nil or os.clock() >= waitOpenEnd or _G.Stop
                         else
                             openedOnce = true
                             local visBtns = {}
@@ -13108,9 +13244,9 @@ function sigmahub()
                                 clickGuiBtn(bestBtn, wasAlreadyClicked, false)
                                 local waitTransEnd = os.clock() + 0.85
                                 repeat
-                                    task.wait(0.2)
+                                    task.wait(0.1)
                                     if CheckSpecialMicrochip() then break end
-                                    local gNow = findRaidOrDialogueGui(false)
+                                    local gNow = findRaidOrDialogueGui()
                                     if not gNow or gNow ~= activeGui then break end
                                     local curSeen = {}
                                     for _, d2 in ipairs(gNow:GetDescendants()) do
@@ -13142,8 +13278,68 @@ function sigmahub()
                     return CheckSpecialMicrochip() ~= nil, uiLog
                 end
 
+                local function FindAnyHeldPhysicalFruit()
+                    if not lpRaid then return nil end
+                    for _, box in ipairs({ lpRaid.Character, lpRaid:FindFirstChild("Backpack") }) do
+                        if box then
+                            for _, tool in ipairs(box:GetChildren()) do
+                                if tool:IsA("Tool") then
+                                    local h = tool:FindFirstChild("Handle")
+                                    local hasEat = h ~= nil and h:FindFirstChild("Eat") ~= nil
+                                    local endsFruit = string.sub(tostring(tool.Name), -6) == " Fruit"
+                                    if hasEat or endsFruit then
+                                        return tool
+                                    end
+                                end
+                            end
+                        end
+                    end
+                    return nil
+                end
+
+                local heldPhysicalBefore = FindAnyHeldPhysicalFruit()
+                if heldPhysicalBefore and not (#fruitCandidates > 0 and fruitCandidates[1].IsPhysical) then
+                    local heldOrig = tostring(heldPhysicalBefore:GetAttribute("OriginalName") or heldPhysicalBefore.Name)
+                    pcall(function()
+                        local hum = lpRaid.Character and lpRaid.Character:FindFirstChildOfClass("Humanoid")
+                        if hum and heldPhysicalBefore.Parent == lpRaid.Character then
+                            hum:UnequipTools()
+                        end
+                    end)
+                    pcall(function()
+                        Remotes.CommF_:InvokeServer("StoreFruit", heldOrig, heldPhysicalBefore)
+                    end)
+                    task.wait(0.35)
+                    local stillHeldAfter = FindAnyHeldPhysicalFruit()
+                    if stillHeldAfter then
+                        ScriptStorage._storeFruitCooldown = ScriptStorage._storeFruitCooldown or {}
+                        ScriptStorage._storeFruitCooldown[heldOrig] = os.clock() + 180
+                        ScriptStorage._storeFruitCooldown[stillHeldAfter.Name] = os.clock() + 180
+                        local baseHeld = string.match(heldOrig, "^([^%-]+)%-")
+                            or tostring(stillHeldAfter.Name):gsub("%s+Fruit$", "")
+                        table.insert(fruitCandidates, 1, {
+                            Name = string.find(heldOrig, "%-") and heldOrig or FruitNameToId(baseHeld),
+                            ToolName = stillHeldAfter.Name,
+                            BaseName = baseHeld,
+                            Type = "Blox Fruit",
+                            Price = 999999,
+                            Value = 999999,
+                            SortPrice = 999999,
+                            IsPhysical = true,
+                            ToolRef = stillHeldAfter,
+                        })
+                    else
+                        ScriptStorage._raidInvCacheAt = 0
+                        ScriptStorage._raidFruitsCacheAt = 0
+                        ScriptStorage._raidableFruitAt = 0
+                        fruitCandidates = (FunctionsHandler.RaidController.Methods.GetRaidableFruits
+                            and FunctionsHandler.RaidController.Methods.GetRaidableFruits:Call())
+                            or {}
+                    end
+                end
+
                 if #fruitCandidates > 0 then
-                    -- 🍉 LẤY ĐÚNG 1 TRÁI CẤP THẤP CÓ TRONG RƯƠNG (TỪ THẤP ĐẾN CAO) ĐỂ ĐỔI CHIP RAID
+                    -- 🍉 ƯU TIÊN DÙNG TRÁI DƯ TRÊN TAY/TÚI TRƯỚC, KHÔNG THÌ LẤY TRÁI CẤP THẤP TRONG RƯƠNG ĐỂ ĐỔI CHIP RAID
                     local aliasMap = {
                         ["Blade"] = "Chop",
                         ["Chop"] = "Blade",
@@ -13161,6 +13357,10 @@ function sigmahub()
                             break
                         end
                         local raidableFruit = fruitCandidates[idx]
+                        if not raidableFruit.IsPhysical and FindAnyHeldPhysicalFruit() then
+                            -- Không thể gọi LoadFruit từ rương khi trên tay/túi đang cầm sẵn 1 trái vật lý
+                            break
+                        end
                         getgenv().LoadingRaidFruit = true
 
                         local rawFruitName = tostring(raidableFruit.Name)
@@ -13194,12 +13394,20 @@ function sigmahub()
                             end
                         end
 
-                        alert("Auto Raid", "Đang lấy trái " .. loadFruitId .. " (cấp thấp nhất trong rương) để đổi Chip...")
-                        SetTask("MainTask", "Auto Raid | Unstoring " .. loadFruitId .. " | Loading Fruit")
+                        if raidableFruit.IsPhysical then
+                            alert("Auto Raid", "Đang dùng trái dư trên tay (" .. tostring(fruitToolName or loadFruitId) .. ") để đổi Chip...")
+                            SetTask("MainTask", "Auto Raid | Using Hand Fruit | " .. tostring(fruitToolName or loadFruitId))
+                        else
+                            alert("Auto Raid", "Đang lấy trái " .. loadFruitId .. " (cấp thấp nhất trong rương) để đổi Chip...")
+                            SetTask("MainTask", "Auto Raid | Unstoring " .. loadFruitId .. " | Loading Fruit")
+                        end
 
                         local function IsTargetFruitTool(tool)
                             if not (tool and tool:IsA("Tool")) then
                                 return false
+                            end
+                            if raidableFruit.ToolRef and tool == raidableFruit.ToolRef then
+                                return true
                             end
                             local isFruitTool = (tool.ToolTip == "Blox Fruit") or (string.sub(tool.Name, -6) == " Fruit")
                             if not isFruitTool then
@@ -13281,7 +13489,7 @@ function sigmahub()
                         end
 
                         -- Xác nhận chắc chắn có Tool trái hợp lệ (ưu tiên Handle.Eat theo ReplicatedStorage.Raids.acceptsFruit)
-                        local fruitTool = WaitForLoadedFruit(1.5)
+                        local fruitTool = raidableFruit.IsPhysical and (FindFruitToolInPlayer(true) or FindFruitToolInPlayer(false)) or WaitForLoadedFruit(1.5)
                         if not fruitTool then
                             ScriptStorage._failedRaidFruits = ScriptStorage._failedRaidFruits or {}
                             ScriptStorage._failedRaidFruits[loadFruitId] = os.time() + 60
@@ -19993,7 +20201,7 @@ function sigmahub()
         local hopOk, hopErr = xpcall(function()
             pcall(function()
                 if TweenController and TweenController.Reset then
-                    TweenController.Reset()
+                    TweenController.Reset(true)
                 end
                 local char = LocalPlayer and LocalPlayer.Character
                 local head = char and char:FindFirstChild("Head")
@@ -20918,7 +21126,7 @@ end
 local function KaitunRestorePlayerState()
     pcall(function()
         if TweenController and TweenController.Reset then
-            TweenController.Reset()
+            TweenController.Reset(true)
         elseif TweenInstance then
             TweenInstance:Cancel()
         end
