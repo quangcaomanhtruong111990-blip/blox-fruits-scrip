@@ -1,5 +1,5 @@
 --[[
-  NatAov Kaitun - Build Note: fix raid
+  NatAov Kaitun - Build Note: SANG
   Lich su sua:
   - [REV-CDK-V1] Bat CursedDualKatana vao TasksOrder; fix loi nil Mastery khi kiem tra Yama/Tushita; them tu cay Mastery Yama/Tushita len 350; fix return false chan toan bo trial CDK; fix Good 1/2/3, Evil 1/2/3, DoDimension va them danh Boss Cursed Skeleton.
   - [REV-CDK-V2] Gan nhan REV: CDK-V2 len UI; chong LevelFarm ghi de mat trang thai thieu Yama/Tushita/CDK tren Sub Farm Status; bo sung check getInventory cho Yama/Tushita/CDK; cho Tushita tu dong hop tim rip_indra True Form (chua mo cua) hoac Boss Longma (da mo cua) kem bao ro dang thieu gi.
@@ -41,7 +41,7 @@ pcall(function()
     local Window   = ProxyLib.new()
     local MainWindow = Window:CreateWindow({
         Title    = "NatAov Hub",
-        Subtitle = "Blox Fruits | REV: fix raid",
+        Subtitle = "Blox Fruits | REV: CDK-V3",
         Icon     = "rbxassetid://120488231660846",
         Size     = Vector2.new(520, 380),
         MinSize  = Vector2.new(380, 250),
@@ -4589,6 +4589,9 @@ function sigmahub()
         end
     end
     ScriptStorage.Connections.TweenNoClip = Services.RunService.Stepped:Connect(function()
+        if getgenv().__AutoGachaFlying then
+            return
+        end
         local char = LocalPlayer and LocalPlayer.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -4863,6 +4866,10 @@ function sigmahub()
     end
     function TweenController.Create(target, skipPortalTransit, overrideSpeed)
         if _G.Stop then
+            return
+        end
+        if getgenv().__AutoGachaFlying and not (typeof(IsInActiveRaid) == "function" and IsInActiveRaid()) then
+            TweenController.Reset()
             return
         end
         if not target or TweenDebounce then
@@ -5200,7 +5207,7 @@ function sigmahub()
             if not IsCurrentSession() then
                 break
             end
-            local isPaused = getgenv().__KaitunSafetyPauseUntil and os.clock() < getgenv().__KaitunSafetyPauseUntil
+            local isPaused = getgenv().__AutoGachaFlying or (getgenv().__KaitunSafetyPauseUntil and os.clock() < getgenv().__KaitunSafetyPauseUntil)
             if not _G.Stop and not isPaused and (tick() - lastFastAttackTick < 0.9) then
                 pcall(function()
                     AttackObject:Attack()
@@ -21221,11 +21228,49 @@ task.spawn(function()
     end
 end)
 
--- Tự động quay trái ác quỷ (Auto Gacha) & cất rương mỗi 60s khi AutoKaitun bật
+-- Tự động bay 180 tới NPC Zioles để quay trái ác quỷ (Gacha) mỗi 2 tiếng & cất rương (bỏ quay từ xa 1 phút/lần)
 task.spawn(function()
     local Players = game:GetService("Players")
     local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local TweenService = game:GetService("TweenService")
+    local RunService = game:GetService("RunService")
     local LocalPlayer = Players.LocalPlayer
+
+    local function IsPhysicalFruitTool(item)
+        if not (item and item:IsA("Tool")) then
+            return false
+        end
+        local h = item:FindFirstChild("Handle")
+        if h and h:FindFirstChild("Eat") ~= nil then
+            return true
+        end
+        return string.sub(tostring(item.Name), -6) == " Fruit"
+    end
+
+    local function GetPhysicalFruitTools()
+        local list = {}
+        LocalPlayer = LocalPlayer or Players.LocalPlayer
+        if not LocalPlayer then
+            return list
+        end
+        local backpack = LocalPlayer:FindFirstChild("Backpack")
+        local character = LocalPlayer.Character
+        if backpack then
+            for _, item in ipairs(backpack:GetChildren()) do
+                if IsPhysicalFruitTool(item) then
+                    table.insert(list, item)
+                end
+            end
+        end
+        if character then
+            for _, item in ipairs(character:GetChildren()) do
+                if IsPhysicalFruitTool(item) then
+                    table.insert(list, item)
+                end
+            end
+        end
+        return list
+    end
 
     local function CatTraiVaoRuong()
         pcall(function()
@@ -21240,22 +21285,7 @@ task.spawn(function()
             local CommF = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("CommF_")
             local backpack = LocalPlayer:FindFirstChild("Backpack")
             local character = LocalPlayer.Character
-            local list = {}
-
-            if backpack then
-                for _, item in ipairs(backpack:GetChildren()) do
-                    if item:IsA("Tool") and (string.find(item.Name, "Fruit") or item.ToolTip == "Blox Fruit") then
-                        table.insert(list, item)
-                    end
-                end
-            end
-            if character then
-                for _, item in ipairs(character:GetChildren()) do
-                    if item:IsA("Tool") and (string.find(item.Name, "Fruit") or item.ToolTip == "Blox Fruit") then
-                        table.insert(list, item)
-                    end
-                end
-            end
+            local list = GetPhysicalFruitTools()
 
             local storeCd = nil
             if ScriptStorage then
@@ -21273,61 +21303,538 @@ task.spawn(function()
                     task.wait(0.5)
                     if tool.Parent and (tool.Parent == character or tool.Parent == backpack) then
                         storeCd[tenTrai] = os.clock() + 180
+                    elseif ScriptStorage then
+                        ScriptStorage._raidInvCacheAt = 0
+                        ScriptStorage._raidFruitsCacheAt = 0
+                        ScriptStorage._raidableFruitAt = 0
                     end
                 end
             end
         end)
     end
 
-    local _nextGachaTryAt = 0
-    local function RandomTraiTuXa()
-        if not getgenv().AutoKaitun then return end
-        local nowSec = os.clock()
-        if nowSec < _nextGachaTryAt then return end
-        pcall(function()
+    local function WaitForGachaReady()
+        while getgenv().__NatAovMainRunnerId == mainRunnerToken do
             LocalPlayer = LocalPlayer or Players.LocalPlayer
+            local char = LocalPlayer and LocalPlayer.Character
             local dataFolder = LocalPlayer and LocalPlayer:FindFirstChild("Data")
-            local levelVal = dataFolder and dataFolder:FindFirstChild("Level") and dataFolder.Level.Value or 0
-            local beliVal = dataFolder and dataFolder:FindFirstChild("Beli") and dataFolder.Beli.Value or 0
-            if levelVal < 50 or beliVal < 25000 then
-                _nextGachaTryAt = os.clock() + 120
-                return
+            local levelObj = dataFolder and dataFolder:FindFirstChild("Level")
+            local beliObj = dataFolder and dataFolder:FindFirstChild("Beli")
+            local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+            local commF = remotes and remotes:FindFirstChild("CommF_")
+            if char and levelObj and beliObj and commF and workspace:FindFirstChild("_WorldOrigin") then
+                return true
             end
-            CatTraiVaoRuong()
-            local CommF = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("CommF_")
-            local success, res = pcall(function()
-                return CommF:InvokeServer("Cousin", "Buy")
-            end)
-            if not success or not res then
-                pcall(function()
-                    local NetFolder = ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Net")
-                    local GachaRF = NetFolder:FindFirstChild("RF/GachaNetworkRF")
-                    if GachaRF then
-                        res = GachaRF:InvokeServer({
-                            Context = "Purchase",
-                            BoxName = "ZiolesGacha"
-                        })
+            task.wait(2)
+        end
+        return false
+    end
+
+    local function ResolveGachaRemotes()
+        local modulesFolder = ReplicatedStorage:FindFirstChild("Modules")
+        local netModObj = modulesFolder and modulesFolder:FindFirstChild("Net")
+        local gachaRF = netModObj and (netModObj:FindFirstChild("RF/GachaNetworkRF") or netModObj:FindFirstChild("GachaNetworkRF"))
+        local gachaWindowRE = netModObj and (netModObj:FindFirstChild("RE/GachaWindowRE") or netModObj:FindFirstChild("GachaWindowRE"))
+        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+        local commF = remotes and remotes:FindFirstChild("CommF_")
+        return gachaRF, gachaWindowRE, commF
+    end
+
+    local _nextGachaTryAt = 0
+    local _lastGachaStatusNoticeAt = -600
+    local _lastGachaErrText = nil
+    local _gachaBoxLoaded = false
+
+    local function NotifyGacha(msg, forceNow)
+        local nowClk = os.clock()
+        local text = tostring(msg or "")
+        if text == "" then return end
+        if forceNow or (text ~= _lastGachaErrText) or (nowClk - _lastGachaStatusNoticeAt) >= 180 then
+            _lastGachaStatusNoticeAt = nowClk
+            _lastGachaErrText = text
+            warn("[Auto Gacha 2h] " .. text)
+            if getgenv().NatAov_Notify then
+                pcall(getgenv().NatAov_Notify, "Auto Gacha", text)
+            end
+        end
+    end
+
+    local function IsDistanceError(text)
+        local low = string.lower(tostring(text or ""))
+        return string.find(low, "next to", 1, true) ~= nil
+            or string.find(low, "close", 1, true) ~= nil
+            or string.find(low, "near", 1, true) ~= nil
+            or string.find(low, "distance", 1, true) ~= nil
+    end
+
+    local function IsHardStopError(text)
+        local low = string.lower(tostring(text or ""))
+        return string.find(low, "wait", 1, true) ~= nil
+            or string.find(low, "hour", 1, true) ~= nil
+            or string.find(low, "min", 1, true) ~= nil
+            or string.find(low, "cooldown", 1, true) ~= nil
+            or string.find(low, "enough", 1, true) ~= nil
+            or string.find(low, "money", 1, true) ~= nil
+            or string.find(low, "beli", 1, true) ~= nil
+            or string.find(low, "level", 1, true) ~= nil
+            or string.find(low, "restricted", 1, true) ~= nil
+    end
+
+    local function GetGachaSeaIndex()
+        local pid = game.PlaceId
+        if pid == 2753915549 or pid == 85211729168715 then return 1 end
+        if pid == 4442272183 or pid == 79091703265657 then return 2 end
+        if pid == 7449423635 or pid == 100117331123089 then return 3 end
+        local map = workspace:FindFirstChild("Map")
+        local locs = workspace:FindFirstChild("_WorldOrigin") and workspace._WorldOrigin:FindFirstChild("Locations")
+        if (map and (map:FindFirstChild("Dressrosa") or map:FindFirstChild("Cafe") or map:FindFirstChild("GreenZone")))
+            or (locs and (locs:FindFirstChild("Kingdom of Rose") or locs:FindFirstChild("Cafe") or locs:FindFirstChild("Green Zone")))
+        then return 2 end
+        if (map and (map:FindFirstChild("Turtle") or map:FindFirstChild("FloatingTurtle") or map:FindFirstChild("PortTown")))
+            or (locs and (locs:FindFirstChild("Floating Turtle") or locs:FindFirstChild("Mansion") or locs:FindFirstChild("Port Town")))
+        then return 3 end
+        if (map and (map:FindFirstChild("Jungle") or map:FindFirstChild("MiddleTown")))
+            or (locs and (locs:FindFirstChild("Jungle") or locs:FindFirstChild("Starter Island") or locs:FindFirstChild("Middle Town")))
+        then return 1 end
+        return SeaIndex or 0
+    end
+
+    local SEA_PORTALS = {
+        [1] = { Vector3.new(-7894, 5547, -380), Vector3.new(-4607, 874, -1667), Vector3.new(61163, 11, 1819), Vector3.new(61165, 0, 1897), Vector3.new(-1242, 5, 3901), Vector3.new(4050, -1, -1814) },
+        [2] = { Vector3.new(-390, 332, 673), Vector3.new(2285, 15, 905), Vector3.new(923, 126, 32852), Vector3.new(-6509, 83, -133) },
+        [3] = { Vector3.new(5658, 1013, -335), Vector3.new(-12462, 375, -7552), Vector3.new(-5036, 315, -3179), Vector3.new(28286, 14897, 103), Vector3.new(3024, 2281, -7325) },
+    }
+
+    local function TryPortalNear(commF, targetPos)
+        if not (commF and targetPos) then return false end
+        local hrp = LocalPlayer and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+        if not hrp then return false end
+        local portals = SEA_PORTALS[GetGachaSeaIndex()]
+        if not portals then return false end
+        local curDist, bestDist, bestPortal = (hrp.Position - targetPos).Magnitude, math.huge, nil
+        for _, p in ipairs(portals) do
+            local d = (p - targetPos).Magnitude
+            if d < bestDist and math.abs(p.Y - targetPos.Y) < 1000 then bestDist, bestPortal = d, p end
+        end
+        if bestPortal and bestDist < (curDist - 400) then
+            local beforePos = hrp.Position
+            pcall(function() commF:InvokeServer("requestEntrance", bestPortal) end)
+            task.wait(0.5)
+            local afterHrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+            if afterHrp and ((afterHrp.Position - beforePos).Magnitude > 200 or (afterHrp.Position - bestPortal).Magnitude < 450) then
+                task.wait(0.25)
+                return true
+            end
+        end
+        return false
+    end
+
+    local function ExtractObjCf(obj)
+        if not obj then return nil end
+        if obj:IsA("BasePart") then return obj.CFrame end
+        if obj:IsA("Model") then
+            local hrp = obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
+            if hrp then return hrp.CFrame end
+            local okP, cf = pcall(function() return obj:GetPivot() end)
+            if okP and typeof(cf) == "CFrame" then return cf end
+        end
+        return nil
+    end
+
+    local function FindZiolesNpc()
+        local names = { "Blox Fruit Gacha", "Zioles", "Blox Fruit Dealer Cousin" }
+        for _, folder in ipairs({ workspace:FindFirstChild("NPCs"), ReplicatedStorage:FindFirstChild("NPCs") }) do
+            if folder then
+                for _, n in ipairs(names) do
+                    local obj = folder:FindFirstChild(n)
+                    local cf = ExtractObjCf(obj)
+                    if cf and cf.Position.Magnitude > 5 then
+                        return cf, (folder == workspace:FindFirstChild("NPCs")), obj
                     end
-                end)
+                end
+                for _, child in ipairs(folder:GetChildren()) do
+                    local low = string.lower(tostring(child.Name))
+                    if string.find(low, "gacha", 1, true) or string.find(low, "zioles", 1, true) then
+                        local cf = ExtractObjCf(child)
+                        if cf and cf.Position.Magnitude > 5 then
+                            return cf, (folder == workspace:FindFirstChild("NPCs")), child
+                        end
+                    end
+                end
             end
-            if res and type(res) ~= "string" then
-                _nextGachaTryAt = os.clock() + 120
-                task.wait(1.5)
-                CatTraiVaoRuong()
-            else
-                _nextGachaTryAt = os.clock() + 300
+        end
+        local sea = GetGachaSeaIndex()
+        if sea == 1 then return CFrame.new(-1310.7, 11.8, 392.0), false, nil
+        elseif sea == 2 then return CFrame.new(-380.0, 73.0, 297.0), false, nil
+        elseif sea == 3 then return CFrame.new(-12548.0, 332.4, -7617.0), false, nil end
+        local locs = workspace:FindFirstChild("_WorldOrigin") and workspace._WorldOrigin:FindFirstChild("Locations")
+        if locs then
+            local p = locs:FindFirstChild("Cafe") or locs:FindFirstChild("Mansion") or locs:FindFirstChild("Jungle")
+            if p and p:IsA("BasePart") then return p.CFrame + Vector3.new(0, 8, 0), false, nil end
+        end
+        return nil, false, nil
+    end
+
+    local function FlySmoothGacha(getTargetCf, stopDist)
+        local char = LocalPlayer and LocalPlayer.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not (hrp and hum and hum.Health > 0) then return false end
+
+        local bv = Instance.new("BodyVelocity")
+        bv.Name = "AutoGachaFlyBV"
+        bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+        bv.Velocity = Vector3.zero
+        bv.Parent = hrp
+
+        local noclipConn = RunService.Stepped:Connect(function()
+            if char and char.Parent then
+                for _, p in ipairs(char:GetDescendants()) do
+                    if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
+                end
+            end
+        end)
+
+        local flySpeed = math.clamp(tonumber(getgenv().AutoGachaFlySpeed) or 180, 60, 220)
+        local initCf = getTargetCf()
+        local initDist = initCf and (hrp.Position - initCf.Position).Magnitude or 0
+        local deadline = os.clock() + math.max(45, (initDist / flySpeed) + 35)
+        local activeTween, lastGoalPos, reached = nil, nil, false
+
+        pcall(function()
+            if hum.Sit then hum.Sit = false end
+            while os.clock() < deadline and getgenv().__NatAovMainRunnerId == mainRunnerToken and getgenv().AutoKaitun and not _G.Stop do
+                if not (char and char.Parent and hrp and hrp.Parent and hum and hum.Health > 0) then break end
+                if typeof(IsInActiveRaid) == "function" and IsInActiveRaid() then break end
+                local cf = getTargetCf()
+                if not cf then break end
+                local dist = (hrp.Position - cf.Position).Magnitude
+                if dist <= (stopDist or 10) then
+                    hrp.CFrame = cf
+                    reached = true
+                    break
+                end
+                local needNew = (not activeTween)
+                    or (activeTween.PlaybackState ~= Enum.PlaybackState.Playing)
+                    or (not lastGoalPos)
+                    or ((lastGoalPos - cf.Position).Magnitude > 14)
+                if needNew then
+                    if activeTween then pcall(function() activeTween:Cancel() end) end
+                    local dur = math.max(dist / flySpeed, 0.08)
+                    lastGoalPos = cf.Position
+                    activeTween = TweenService:Create(hrp, TweenInfo.new(dur, Enum.EasingStyle.Linear), { CFrame = cf })
+                    activeTween:Play()
+                end
+                task.wait(0.12)
+            end
+        end)
+
+        if activeTween then pcall(function() activeTween:Cancel() end) end
+        if noclipConn then pcall(function() noclipConn:Disconnect() end) end
+        if bv and bv.Parent then pcall(function() bv:Destroy() end) end
+        if hrp and hrp.Parent then pcall(function() hrp.AssemblyLinearVelocity = Vector3.zero end) end
+        return reached
+    end
+
+    local function ClickZiolesPrompt(npcObj, npcCf)
+        local char = LocalPlayer and LocalPlayer.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local function scanContainer(c)
+            if not c then return end
+            for _, d in ipairs(c:GetDescendants()) do
+                if d:IsA("ProximityPrompt") then
+                    pcall(function()
+                        d.Enabled = true
+                        d.HoldDuration = 0
+                        d.RequiresLineOfSight = false
+                        d.ClickablePrompt = true
+                        if (d.MaxActivationDistance or 0) < 25 then d.MaxActivationDistance = 25 end
+                    end)
+                    if typeof(fireproximityprompt) == "function" then pcall(fireproximityprompt, d) end
+                    if typeof(firesignal) == "function" then pcall(function() firesignal(d.Triggered, LocalPlayer) end) end
+                    pcall(function()
+                        d:InputHoldBegin()
+                        task.wait(0.1)
+                        d:InputHoldEnd()
+                    end)
+                elseif d:IsA("ClickDetector") and typeof(fireclickdetector) == "function" then
+                    pcall(fireclickdetector, d)
+                elseif d:IsA("TouchTransmitter") and hrp and d.Parent and d.Parent:IsA("BasePart") and typeof(firetouchinterest) == "function" then
+                    pcall(firetouchinterest, hrp, d.Parent, 0)
+                    pcall(firetouchinterest, hrp, d.Parent, 1)
+                end
+            end
+        end
+        if npcObj then scanContainer(npcObj) end
+        if npcCf then
+            pcall(function()
+                for _, p in ipairs(workspace:GetPartBoundsInRadius(npcCf.Position, 20)) do
+                    scanContainer(p)
+                end
+            end)
+        end
+        pcall(function()
+            local vim = game:GetService("VirtualInputManager")
+            vim:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+            task.wait(0.04)
+            vim:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+            local cam = workspace.CurrentCamera
+            local targetPos = (npcObj and npcObj:IsA("Model") and ((npcObj:FindFirstChild("Head") or npcObj:FindFirstChild("HumanoidRootPart") or npcObj.PrimaryPart or npcObj:FindFirstChildWhichIsA("BasePart")) or {}).Position)
+                or (npcCf and (npcCf.Position + Vector3.new(0, 1.5, 0)))
+            if cam and targetPos then
+                local vp, onScreen = cam:WorldToViewportPoint(targetPos)
+                if not onScreen and hrp then
+                    cam.CFrame = CFrame.new(hrp.Position + Vector3.new(0, 5, 0) - (targetPos - hrp.Position).Unit * 8, targetPos)
+                    task.wait(0.03)
+                    vp, onScreen = cam:WorldToViewportPoint(targetPos)
+                end
+                if onScreen then
+                    vim:SendMouseButtonEvent(vp.X, vp.Y, 0, true, game, 1)
+                    task.wait(0.04)
+                    vim:SendMouseButtonEvent(vp.X, vp.Y, 0, false, game, 1)
+                end
+            end
+        end)
+        pcall(function()
+            local pg = LocalPlayer and LocalPlayer:FindFirstChild("PlayerGui")
+            if not pg then return end
+            for _, btn in ipairs(pg:GetDescendants()) do
+                if btn:IsA("GuiButton") and btn.Visible and btn.AbsoluteSize.X > 1 and btn.AbsoluteSize.Y > 1 then
+                    local full = string.lower(btn:GetFullName())
+                    if string.find(full, "dialogue", 1, true) or string.find(full, "gacha", 1, true) or string.find(full, "cousin", 1, true) then
+                        local nm = string.lower(tostring(btn.Name))
+                        local txt = string.lower(tostring(btn:IsA("TextButton") and btn.Text or ""))
+                        if not string.find(nm, "cancel", 1, true) and not string.find(nm, "close", 1, true)
+                            and not string.find(txt, "cancel", 1, true) and not string.find(txt, "robux", 1, true) and not string.find(txt, "gift", 1, true)
+                            and (string.find(nm, "option1", 1, true) or string.find(txt, "random", 1, true) or string.find(txt, "buy", 1, true)
+                                or string.find(txt, "purchase", 1, true) or string.find(txt, "confirm", 1, true) or string.find(txt, "talk", 1, true))
+                        then
+                            if typeof(firesignal) == "function" then
+                                pcall(function() firesignal(btn.MouseButton1Click) end)
+                                pcall(function() firesignal(btn.Activated) end)
+                            end
+                        end
+                    end
+                end
             end
         end)
     end
 
+    local function FlyAndGachaZioles()
+        if not getgenv().AutoKaitun or _G.Stop then return end
+        local nowSec = os.clock()
+        if nowSec < _nextGachaTryAt then return end
+        if getgenv().LoadingRaidFruit
+            or (FunctionsHandler and FunctionsHandler.RaidController and FunctionsHandler.RaidController:Get("IsInRaidProcess"))
+            or (typeof(IsInActiveRaid) == "function" and IsInActiveRaid())
+        then
+            _nextGachaTryAt = nowSec + 30
+            return
+        end
+
+        local warpConn = nil
+        local okRun, runErr = pcall(function()
+            LocalPlayer = LocalPlayer or Players.LocalPlayer
+            local char = LocalPlayer and LocalPlayer.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local dataFolder = LocalPlayer and LocalPlayer:FindFirstChild("Data")
+            local levelObj = dataFolder and dataFolder:FindFirstChild("Level")
+            local beliObj = dataFolder and dataFolder:FindFirstChild("Beli")
+            if not (hrp and hum and hum.Health > 0 and levelObj and beliObj) then
+                _nextGachaTryAt = os.clock() + 15
+                return
+            end
+
+            local levelVal = tonumber(levelObj.Value) or 0
+            local beliVal = tonumber(beliObj.Value) or 0
+            if levelVal < 50 then
+                NotifyGacha("Chưa đủ Lv 50 để quay trái (hiện Lv " .. tostring(levelVal) .. ")", false)
+                _nextGachaTryAt = os.clock() + 300
+                return
+            end
+            if beliVal < 25000 then
+                NotifyGacha("Chưa đủ Beli để quay trái (hiện có $" .. tostring(beliVal) .. ")", false)
+                _nextGachaTryAt = os.clock() + 300
+                return
+            end
+
+            local gachaRF, gachaWindowRE, commF = ResolveGachaRemotes()
+            if not gachaRF then
+                _nextGachaTryAt = os.clock() + 120
+                return
+            end
+            if not _gachaBoxLoaded then
+                local okMeta = pcall(function()
+                    return gachaRF:InvokeServer({ Context = "getGachaFromBoxName", BoxName = "ZiolesGacha" })
+                end)
+                if okMeta then _gachaBoxLoaded = true end
+            end
+
+            local npcCf = FindZiolesNpc()
+            if not npcCf then
+                NotifyGacha("Không tìm thấy tọa độ Zioles để bay về quay trái", false)
+                _nextGachaTryAt = os.clock() + 180
+                return
+            end
+
+            CatTraiVaoRuong()
+            local savedCf = hrp.CFrame
+            local movedAway = (hrp.Position - npcCf.Position).Magnitude > 22
+
+            getgenv().__AutoGachaFlying = true
+            if TweenController and TweenController.Reset then
+                pcall(TweenController.Reset, true)
+            end
+            if typeof(SetTask) == "function" then
+                pcall(SetTask, "SubTask", "Auto Gacha | Đang bay tới Zioles")
+            end
+            NotifyGacha("Đang bay tới Zioles để quay trái (tốc độ 180)...", false)
+
+            if movedAway then
+                if commF then TryPortalNear(commF, npcCf.Position) end
+                FlySmoothGacha(function()
+                    local liveNpc = FindZiolesNpc() or npcCf
+                    return liveNpc * CFrame.new(0, 1.5, 4.5)
+                end, 10)
+            end
+
+            if typeof(IsInActiveRaid) == "function" and IsInActiveRaid() then
+                _nextGachaTryAt = os.clock() + 60
+                return
+            end
+
+            local physBefore = #GetPhysicalFruitTools()
+            local beliBefore = tonumber(beliObj.Value) or beliVal
+            local didRoll, errMsg, rawInfo = false, "", nil
+
+            warpConn = RunService.Heartbeat:Connect(function()
+                local c = LocalPlayer.Character
+                local r = c and c:FindFirstChild("HumanoidRootPart")
+                local h = c and c:FindFirstChildOfClass("Humanoid")
+                if r and h and h.Health > 0 then
+                    local liveNpc = FindZiolesNpc() or npcCf
+                    local standCf = liveNpc * CFrame.new(0, 1.2, 4.5)
+                    if (r.Position - standCf.Position).Magnitude <= 80 then
+                        r.CFrame = standCf
+                        r.AssemblyLinearVelocity = Vector3.zero
+                    end
+                end
+            end)
+
+            task.wait(0.8)
+            local liveNpcNow, _, liveObjNow = FindZiolesNpc()
+            ClickZiolesPrompt(liveObjNow, liveNpcNow or npcCf)
+            pcall(function()
+                gachaRF:InvokeServer({ Context = "Check", BoxName = "ZiolesGacha", SpokeNPC = "Blox Fruit Gacha" })
+            end)
+
+            for attempt = 1, 15 do
+                if not getgenv().AutoKaitun or _G.Stop or getgenv().__NatAovMainRunnerId ~= mainRunnerToken then break end
+                if attempt > 1 then
+                    local ln, _, lo = FindZiolesNpc()
+                    ClickZiolesPrompt(lo or liveObjNow, ln or liveNpcNow or npcCf)
+                end
+                if gachaWindowRE and not gachaWindowRE:GetAttribute("Virtual") then
+                    pcall(function() gachaWindowRE:FireServer(true) end)
+                    task.wait(0.12)
+                end
+                local okBuy, buyOk, buyErr = pcall(function()
+                    return gachaRF:InvokeServer({ Context = "Purchase", BoxName = "ZiolesGacha" })
+                end)
+                if gachaWindowRE and not gachaWindowRE:GetAttribute("Virtual") then
+                    pcall(function() gachaWindowRE:FireServer(false) end)
+                end
+
+                rawInfo = (type(buyErr) == "table" and buyErr) or (type(buyOk) == "table" and buyOk)
+                if okBuy and (buyOk == true or (type(buyOk) == "table" and not buyOk.ErrorMessage and buyOk.Success ~= false and buyOk.RequirementsMet ~= false)) then
+                    didRoll = true
+                    break
+                elseif okBuy then
+                    if rawInfo and rawInfo.ErrorMessage then errMsg = tostring(rawInfo.ErrorMessage)
+                    elseif type(buyErr) == "string" and buyErr ~= "" then errMsg = buyErr
+                    elseif type(buyOk) == "string" and buyOk ~= "" then errMsg = buyOk end
+                else
+                    errMsg = "GachaRF lỗi: " .. tostring(buyOk)
+                end
+
+                task.wait(0.35)
+                if (#GetPhysicalFruitTools() > physBefore) or ((tonumber(beliObj.Value) or beliBefore) < beliBefore) then
+                    didRoll = true
+                    break
+                end
+                if type(rawInfo) == "table" and type(rawInfo.Cooldown) == "table" and rawInfo.Cooldown.RequirementMet == false and not IsDistanceError(errMsg) then
+                    break
+                end
+                if IsHardStopError(errMsg) and not IsDistanceError(errMsg) then
+                    break
+                end
+                task.wait(0.45)
+            end
+
+            if warpConn then pcall(function() warpConn:Disconnect() end) warpConn = nil end
+
+            if didRoll then
+                _lastGachaErrText = nil
+                local waitFruitEnd = os.clock() + 5.5
+                local toolsAfter = GetPhysicalFruitTools()
+                while #toolsAfter <= physBefore and os.clock() < waitFruitEnd and not _G.Stop do
+                    task.wait(0.35)
+                    toolsAfter = GetPhysicalFruitTools()
+                end
+                local rolledName = (#toolsAfter > 0 and tostring(toolsAfter[#toolsAfter].Name)) or "Trái Ác Quỷ"
+                NotifyGacha("Quay thành công: " .. rolledName .. " -> Cất rương & chờ 2h!", true)
+                CatTraiVaoRuong()
+                if ScriptStorage then
+                    ScriptStorage._raidInvCacheAt = 0
+                    ScriptStorage._raidFruitsCacheAt = 0
+                    ScriptStorage._raidableFruitAt = 0
+                end
+                _nextGachaTryAt = os.clock() + 7205
+            else
+                local nextWait = 300
+                if type(rawInfo) == "table" and type(rawInfo.Cooldown) == "table" and rawInfo.Cooldown.RequirementMet == false and not IsDistanceError(errMsg) then
+                    local te = tonumber(rawInfo.Cooldown.TimeEnds)
+                    local rem = te and (te - os.time() + 5) or 7205
+                    nextWait = math.clamp(rem > 0 and rem or 7205, 60, 7205)
+                    NotifyGacha("Zioles đang hồi chiêu -> quay về farm, sau " .. tostring(math.ceil(nextWait / 60)) .. " phút quay lại!", false)
+                else
+                    NotifyGacha((errMsg ~= "" and errMsg or "Chưa quay được tại Zioles") .. " (thử lại sau 5 phút)", false)
+                end
+                _nextGachaTryAt = os.clock() + nextWait
+            end
+
+            if movedAway and savedCf and getgenv().AutoKaitun and not _G.Stop and not (typeof(IsInActiveRaid) == "function" and IsInActiveRaid()) then
+                if typeof(SetTask) == "function" then
+                    pcall(SetTask, "SubTask", "Auto Gacha | Đang bay về vị trí farm")
+                end
+                if commF then TryPortalNear(commF, savedCf.Position) end
+                FlySmoothGacha(function() return savedCf end, 14)
+            end
+        end)
+
+        if warpConn then pcall(function() warpConn:Disconnect() end) end
+        getgenv().__AutoGachaFlying = false
+        if typeof(SetTask) == "function" then
+            pcall(SetTask, "SubTask", "")
+        end
+        if not okRun then
+            NotifyGacha("Lỗi Auto Gacha: " .. tostring(runErr), false)
+            _nextGachaTryAt = os.clock() + 300
+        end
+    end
+
+    if not WaitForGachaReady() then
+        return
+    end
     while getgenv().__NatAovMainRunnerId == mainRunnerToken do
         repeat
-            task.wait(1)
+            task.wait(2)
         until (getgenv().AutoKaitun and not _G.Stop) or getgenv().__NatAovMainRunnerId ~= mainRunnerToken
         if getgenv().__NatAovMainRunnerId ~= mainRunnerToken then
             break
         end
-        RandomTraiTuXa()
-        task.wait(60)
+        FlyAndGachaZioles()
+        task.wait(5)
     end
 end)
