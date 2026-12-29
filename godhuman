@@ -1,5 +1,5 @@
 --[[
-  NatAov Kaitun - Build Note: SANG
+  NatAov Kaitun - Build Note: REV-2026-12-08-CDK-V3
   Lich su sua:
   - [REV-CDK-V1] Bat CursedDualKatana vao TasksOrder; fix loi nil Mastery khi kiem tra Yama/Tushita; them tu cay Mastery Yama/Tushita len 350; fix return false chan toan bo trial CDK; fix Good 1/2/3, Evil 1/2/3, DoDimension va them danh Boss Cursed Skeleton.
   - [REV-CDK-V2] Gan nhan REV: CDK-V2 len UI; chong LevelFarm ghi de mat trang thai thieu Yama/Tushita/CDK tren Sub Farm Status; bo sung check getInventory cho Yama/Tushita/CDK; cho Tushita tu dong hop tim rip_indra True Form (chua mo cua) hoac Boss Longma (da mo cua) kem bao ro dang thieu gi.
@@ -21536,90 +21536,6 @@ task.spawn(function()
         return reached
     end
 
-    local function ClickZiolesPrompt(npcObj, npcCf)
-        local char = LocalPlayer and LocalPlayer.Character
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
-        local function scanContainer(c)
-            if not c then return end
-            for _, d in ipairs(c:GetDescendants()) do
-                if d:IsA("ProximityPrompt") then
-                    pcall(function()
-                        d.Enabled = true
-                        d.HoldDuration = 0
-                        d.RequiresLineOfSight = false
-                        d.ClickablePrompt = true
-                        if (d.MaxActivationDistance or 0) < 25 then d.MaxActivationDistance = 25 end
-                    end)
-                    if typeof(fireproximityprompt) == "function" then pcall(fireproximityprompt, d) end
-                    if typeof(firesignal) == "function" then pcall(function() firesignal(d.Triggered, LocalPlayer) end) end
-                    pcall(function()
-                        d:InputHoldBegin()
-                        task.wait(0.1)
-                        d:InputHoldEnd()
-                    end)
-                elseif d:IsA("ClickDetector") and typeof(fireclickdetector) == "function" then
-                    pcall(fireclickdetector, d)
-                elseif d:IsA("TouchTransmitter") and hrp and d.Parent and d.Parent:IsA("BasePart") and typeof(firetouchinterest) == "function" then
-                    pcall(firetouchinterest, hrp, d.Parent, 0)
-                    pcall(firetouchinterest, hrp, d.Parent, 1)
-                end
-            end
-        end
-        if npcObj then scanContainer(npcObj) end
-        if npcCf then
-            pcall(function()
-                for _, p in ipairs(workspace:GetPartBoundsInRadius(npcCf.Position, 20)) do
-                    scanContainer(p)
-                end
-            end)
-        end
-        pcall(function()
-            local vim = game:GetService("VirtualInputManager")
-            vim:SendKeyEvent(true, Enum.KeyCode.E, false, game)
-            task.wait(0.04)
-            vim:SendKeyEvent(false, Enum.KeyCode.E, false, game)
-            local cam = workspace.CurrentCamera
-            local targetPos = (npcObj and npcObj:IsA("Model") and ((npcObj:FindFirstChild("Head") or npcObj:FindFirstChild("HumanoidRootPart") or npcObj.PrimaryPart or npcObj:FindFirstChildWhichIsA("BasePart")) or {}).Position)
-                or (npcCf and (npcCf.Position + Vector3.new(0, 1.5, 0)))
-            if cam and targetPos then
-                local vp, onScreen = cam:WorldToViewportPoint(targetPos)
-                if not onScreen and hrp then
-                    cam.CFrame = CFrame.new(hrp.Position + Vector3.new(0, 5, 0) - (targetPos - hrp.Position).Unit * 8, targetPos)
-                    task.wait(0.03)
-                    vp, onScreen = cam:WorldToViewportPoint(targetPos)
-                end
-                if onScreen then
-                    vim:SendMouseButtonEvent(vp.X, vp.Y, 0, true, game, 1)
-                    task.wait(0.04)
-                    vim:SendMouseButtonEvent(vp.X, vp.Y, 0, false, game, 1)
-                end
-            end
-        end)
-        pcall(function()
-            local pg = LocalPlayer and LocalPlayer:FindFirstChild("PlayerGui")
-            if not pg then return end
-            for _, btn in ipairs(pg:GetDescendants()) do
-                if btn:IsA("GuiButton") and btn.Visible and btn.AbsoluteSize.X > 1 and btn.AbsoluteSize.Y > 1 then
-                    local full = string.lower(btn:GetFullName())
-                    if string.find(full, "dialogue", 1, true) or string.find(full, "gacha", 1, true) or string.find(full, "cousin", 1, true) then
-                        local nm = string.lower(tostring(btn.Name))
-                        local txt = string.lower(tostring(btn:IsA("TextButton") and btn.Text or ""))
-                        if not string.find(nm, "cancel", 1, true) and not string.find(nm, "close", 1, true)
-                            and not string.find(txt, "cancel", 1, true) and not string.find(txt, "robux", 1, true) and not string.find(txt, "gift", 1, true)
-                            and (string.find(nm, "option1", 1, true) or string.find(txt, "random", 1, true) or string.find(txt, "buy", 1, true)
-                                or string.find(txt, "purchase", 1, true) or string.find(txt, "confirm", 1, true) or string.find(txt, "talk", 1, true))
-                        then
-                            if typeof(firesignal) == "function" then
-                                pcall(function() firesignal(btn.MouseButton1Click) end)
-                                pcall(function() firesignal(btn.Activated) end)
-                            end
-                        end
-                    end
-                end
-            end
-        end)
-    end
-
     local function FlyAndGachaZioles()
         if not getgenv().AutoKaitun or _G.Stop then return end
         local nowSec = os.clock()
@@ -21722,25 +21638,22 @@ task.spawn(function()
                 end
             end)
 
-            task.wait(0.8)
-            local liveNpcNow, _, liveObjNow = FindZiolesNpc()
-            ClickZiolesPrompt(liveObjNow, liveNpcNow or npcCf)
+            task.wait(0.6)
             pcall(function()
                 gachaRF:InvokeServer({ Context = "Check", BoxName = "ZiolesGacha", SpokeNPC = "Blox Fruit Gacha" })
             end)
 
-            for attempt = 1, 15 do
+            for attempt = 1, 8 do
                 if not getgenv().AutoKaitun or _G.Stop or getgenv().__NatAovMainRunnerId ~= mainRunnerToken then break end
-                if attempt > 1 then
-                    local ln, _, lo = FindZiolesNpc()
-                    ClickZiolesPrompt(lo or liveObjNow, ln or liveNpcNow or npcCf)
-                end
                 if gachaWindowRE and not gachaWindowRE:GetAttribute("Virtual") then
                     pcall(function() gachaWindowRE:FireServer(true) end)
                     task.wait(0.12)
                 end
+                local payload = (attempt >= 2)
+                    and { Context = "Purchase", BoxName = "ZiolesGacha", SpokeNPC = "Blox Fruit Gacha" }
+                    or { Context = "Purchase", BoxName = "ZiolesGacha" }
                 local okBuy, buyOk, buyErr = pcall(function()
-                    return gachaRF:InvokeServer({ Context = "Purchase", BoxName = "ZiolesGacha" })
+                    return gachaRF:InvokeServer(payload)
                 end)
                 if gachaWindowRE and not gachaWindowRE:GetAttribute("Virtual") then
                     pcall(function() gachaWindowRE:FireServer(false) end)
