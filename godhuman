@@ -3418,7 +3418,7 @@ function sigmahub()
         local okRemoteCheck, remoteCheckRes = pcall(function()
             return Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyGodhuman", true)
         end)
-        if okRemoteCheck and remoteCheckRes == 1 then
+        if okRemoteCheck and (remoteCheckRes == 1 or remoteCheckRes == 2) then
             pcall(function()
                 Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyGodhuman")
             end)
@@ -3437,10 +3437,11 @@ function sigmahub()
                 return true
             end
         end
-        if not HasOwnedGodhuman() and not hasPurchaseCurrency and ((not okRemoteCheck or remoteCheckRes ~= 1) or ScriptStorage._checkedGodhumanNpcThisSession or ScriptStorage._godhumanMissingCurrency) then
+        local serverConfirmedReady = okRemoteCheck and (remoteCheckRes == 1 or remoteCheckRes == 2)
+        if not HasOwnedGodhuman() and not serverConfirmedReady then
             ScriptStorage._checkedGodhumanNpcThisSession = true
-            ScriptStorage._godhumanMissingCurrency = true
-            ScriptStorage._godhumanCheckCooldown = os.time() + 60
+            ScriptStorage._godhumanMissingCurrency = (not hasPurchaseCurrency) and true or nil
+            ScriptStorage._godhumanCheckCooldown = os.time() + 180
             GodHumanFlag = false
             return false
         end
@@ -9365,10 +9366,11 @@ function sigmahub()
                     local onGhCooldown = ScriptStorage._godhumanCheckCooldown and nowSecGh < ScriptStorage._godhumanCheckCooldown
                     local skipGhForCurrency = (not hasBuyCurrency)
                         and (ScriptStorage._checkedGodhumanNpcThisSession or ScriptStorage._godhumanMissingCurrency)
-                    if not onGhCooldown and not skipGhForCurrency then
+                    local readyToCheckAtNpc = (curOrderMelee == "Godhuman") or HasOwnedGodhuman()
+                    if readyToCheckAtNpc and not onGhCooldown and not skipGhForCurrency then
                         local gotGodhuman = VerifyAndEquipGodhumanAtNpc()
                         if not gotGodhuman and not HasOwnedGodhuman() then
-                            ScriptStorage._godhumanCheckCooldown = os.time() + 60
+                            ScriptStorage._godhumanCheckCooldown = os.time() + 180
                         end
                         GodHumanFlag = false
                         if gotGodhuman then
