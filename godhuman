@@ -1,5 +1,5 @@
 --[[
-  NatAov Kaitun - Build Note: GODHUMAN
+  NatAov Kaitun - Build Note: REV-2026-12-08-CDK-V3
   Lich su sua:
   - [REV-CDK-V1] Bat CursedDualKatana vao TasksOrder; fix loi nil Mastery khi kiem tra Yama/Tushita; them tu cay Mastery Yama/Tushita len 350; fix return false chan toan bo trial CDK; fix Good 1/2/3, Evil 1/2/3, DoDimension va them danh Boss Cursed Skeleton.
   - [REV-CDK-V2] Gan nhan REV: CDK-V2 len UI; chong LevelFarm ghi de mat trang thai thieu Yama/Tushita/CDK tren Sub Farm Status; bo sung check getInventory cho Yama/Tushita/CDK; cho Tushita tu dong hop tim rip_indra True Form (chua mo cua) hoac Boss Longma (da mo cua) kem bao ro dang thieu gi.
@@ -3517,6 +3517,94 @@ function sigmahub()
         end
         return nil, nil
     end
+    local function AuditPrerequisiteMeleesForGodhuman()
+        local nowAudit = os.time()
+        if ScriptStorage._lastPrereqAuditAt and (nowAudit - ScriptStorage._lastPrereqAuditAt) < 120 then
+            return nil
+        end
+        ScriptStorage._lastPrereqAuditAt = nowAudit
+        pcall(RefreshInventory)
+        local prevToolName = nil
+        local charNow = LocalPlayer and LocalPlayer.Character
+        local curHeld = charNow and charNow:FindFirstChildOfClass("Tool")
+        if curHeld and curHeld.ToolTip == "Melee" then
+            prevToolName = curHeld.Name
+        end
+        local prereqOrder = {
+            { name = "Black Leg", id = "BlackLeg", req = 400 },
+            { name = "Electro", id = "Electro", req = 400 },
+            { name = "Fishman Karate", id = "FishmanKarate", req = 400 },
+            { name = "Dragon Claw", id = "DragonClaw", req = 400 },
+            { name = "Superhuman", id = "Superhuman", req = 400 },
+            { name = "Death Step", id = "DeathStep", req = 400 },
+            { name = "Sharkman Karate", id = "SharkmanKarate", req = 400 },
+            { name = "Electric Claw", id = "ElectricClaw", req = 400 },
+            { name = "Dragon Talon", id = "DragonTalon", req = 400 },
+        }
+        local foundMissing = nil
+        for _, entry in ipairs(prereqOrder) do
+            local mName, mId, req = entry.name, entry.id, entry.req
+            local liveTool = GetMeleeTool(mName)
+            if not liveTool then
+                local okProbe, probeRes
+                if mId == "DragonClaw" then
+                    okProbe, probeRes = pcall(function()
+                        return Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BlackbeardReward", "DragonClaw", "1")
+                    end)
+                    if okProbe and type(probeRes) == "string" then
+                        ScriptStorage.Melees[mName] = nil
+                        ScriptStorage.Melees["Dragon Breath"] = nil
+                        SaveMeleeCache()
+                        foundMissing = mName
+                        break
+                    elseif okProbe and (probeRes == 1 or probeRes == 2 or probeRes == true) then
+                        pcall(function()
+                            Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BlackbeardReward", "DragonClaw", "2")
+                        end)
+                        task.wait(0.25)
+                        liveTool = GetMeleeTool(mName)
+                    end
+                else
+                    okProbe, probeRes = pcall(function()
+                        return Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("Buy" .. mId, true)
+                    end)
+                    if okProbe and type(probeRes) == "string" then
+                        ScriptStorage.Melees[mName] = nil
+                        SaveMeleeCache()
+                        foundMissing = mName
+                        break
+                    elseif okProbe and (probeRes == 1 or probeRes == 2) then
+                        pcall(function()
+                            Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("Buy" .. mId)
+                        end)
+                        task.wait(0.25)
+                        liveTool = GetMeleeTool(mName)
+                    end
+                end
+            end
+            if liveTool then
+                MeleeCheck(liveTool)
+                local realMas = tonumber(ScriptStorage.Melees and ScriptStorage.Melees[mName]) or 0
+                if realMas < req then
+                    foundMissing = mName
+                    break
+                end
+            end
+        end
+        if not foundMissing and prevToolName and prevToolName ~= "Godhuman" then
+            pcall(function()
+                if prevToolName == "Dragon Claw" or prevToolName == "Dragon Breath" then
+                    Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BlackbeardReward", "DragonClaw", "2")
+                else
+                    local prevId = GetMeleeIdByName and GetMeleeIdByName(prevToolName)
+                    if prevId then
+                        Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("Buy" .. prevId)
+                    end
+                end
+            end)
+        end
+        return foundMissing
+    end
     function VerifyAndEquipGodhumanAtNpc()
         local existingTool = GetMeleeTool("Godhuman")
         if existingTool then
@@ -3549,10 +3637,37 @@ function sigmahub()
         if hasPurchaseCurrency then
             ScriptStorage._godhumanMissingCurrency = nil
         end
+        local missingMatNow = typeof(GetMissingGodhumanMaterial) == "function" and GetMissingGodhumanMaterial()
+        if missingMatNow and not HasOwnedGodhuman() then
+            GodHumanFlag = true
+            ScriptStorage._lastGodhumanRemoteReason = "Thiếu nguyên liệu: " .. tostring(missingMatNow)
+            return false
+        end
         local okRemoteCheck, remoteCheckRes = pcall(function()
             return Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyGodhuman", true)
         end)
-        if okRemoteCheck and (remoteCheckRes == 1 or remoteCheckRes == 2) then
+        local remoteStr = (okRemoteCheck and type(remoteCheckRes) == "string") and remoteCheckRes or nil
+        local lowerRemoteStr = remoteStr and string.lower(remoteStr) or ""
+        local remoteNeedsNpcProximity = remoteStr ~= nil and (
+            string.find(lowerRemoteStr, "near", 1, true) ~= nil
+            or string.find(lowerRemoteStr, "close", 1, true) ~= nil
+            or string.find(lowerRemoteStr, "next to", 1, true) ~= nil
+            or string.find(lowerRemoteStr, "distance", 1, true) ~= nil
+            or string.find(lowerRemoteStr, "person", 1, true) ~= nil
+        )
+        if remoteStr and not remoteNeedsNpcProximity and not HasOwnedGodhuman() then
+            if ScriptStorage._lastGodhumanRemoteReason ~= remoteStr then
+                ScriptStorage._lastGodhumanRemoteReason = remoteStr
+                warn("[Godhuman] BuyGodhuman(true) => " .. tostring(remoteStr))
+            end
+            ScriptStorage._checkedGodhumanNpcThisSession = true
+            ScriptStorage._godhumanMissingCurrency = (not hasPurchaseCurrency) and true or nil
+            ScriptStorage._godhumanCheckCooldown = os.time() + 120
+            GodHumanFlag = false
+            return false
+        end
+        -- Khi BuyGodhuman(true) trả về số (0, 1 hoặc 2): thử gọi BuyGodhuman từ xa trước
+        if okRemoteCheck and type(remoteCheckRes) == "number" and (HasOwnedGodhuman() or hasPurchaseCurrency) then
             pcall(function()
                 Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyGodhuman")
             end)
@@ -3566,43 +3681,31 @@ function sigmahub()
                 ScriptStorage._checkedGodhumanNpcThisSession = true
                 ScriptStorage._godhumanMissingCurrency = nil
                 ScriptStorage._godhumanCheckCooldown = nil
+                ScriptStorage._lastGodhumanRemoteReason = nil
                 GodHumanFlag = false
                 alert("Godhuman", "Đã kiểm tra và nhận võ Godhuman!")
                 return true
             end
         end
-        local remoteStr = (okRemoteCheck and type(remoteCheckRes) == "string") and remoteCheckRes or nil
-        local lowerRemoteStr = remoteStr and string.lower(remoteStr) or ""
-        local remoteNeedsNpcProximity = remoteStr ~= nil and (
-            string.find(lowerRemoteStr, "near", 1, true) ~= nil
-            or string.find(lowerRemoteStr, "close", 1, true) ~= nil
-            or string.find(lowerRemoteStr, "next to", 1, true) ~= nil
-            or string.find(lowerRemoteStr, "distance", 1, true) ~= nil
-            or string.find(lowerRemoteStr, "person", 1, true) ~= nil
-        )
-        local serverConfirmedReady = (okRemoteCheck and (remoteCheckRes == 1 or remoteCheckRes == 2)) or remoteNeedsNpcProximity
-        if not HasOwnedGodhuman() and not serverConfirmedReady then
-            local reasonText = remoteStr or ("res=" .. tostring(remoteCheckRes))
-            if ScriptStorage._lastGodhumanRemoteReason ~= reasonText then
-                ScriptStorage._lastGodhumanRemoteReason = reasonText
-                warn("[Godhuman] BuyGodhuman(true) => " .. tostring(reasonText))
-            end
+        if not HasOwnedGodhuman() and not hasPurchaseCurrency then
+            ScriptStorage._lastGodhumanRemoteReason = "Thiếu Beli/Frags (cần 5M Beli, 5k Frags)"
             ScriptStorage._checkedGodhumanNpcThisSession = true
-            ScriptStorage._godhumanMissingCurrency = (not hasPurchaseCurrency) and true or nil
-            ScriptStorage._godhumanCheckCooldown = os.time() + 180
+            ScriptStorage._godhumanMissingCurrency = true
+            ScriptStorage._godhumanCheckCooldown = os.time() + 60
             GodHumanFlag = false
             return false
         end
         ScriptStorage._lastGodhumanRemoteReason = nil
-        local reached = FlyToMeleeNpc("Ancient Monk", "Godhuman | Đi tới NPC Ancient Monk để kiểm tra")
+        local reached = FlyToMeleeNpc("Ancient Monk", "Godhuman | Đi tới NPC Ancient Monk để mua & kiểm tra")
         if not reached then
             return false
         end
         local okCheck, checkRes = pcall(function()
             return Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyGodhuman", true)
         end)
-        pcall(function()
-            Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyGodhuman")
+        task.wait(0.15)
+        local okBuy, buyRes = pcall(function()
+            return Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuyGodhuman")
         end)
         task.wait(0.45)
         ReconcileMeleeCache()
@@ -3614,21 +3717,44 @@ function sigmahub()
             ScriptStorage._checkedGodhumanNpcThisSession = true
             ScriptStorage._godhumanMissingCurrency = nil
             ScriptStorage._godhumanCheckCooldown = nil
+            ScriptStorage._lastGodhumanRemoteReason = nil
             GodHumanFlag = false
             alert("Godhuman", "Đã tới Ancient Monk kiểm tra và nhận võ Godhuman!")
             return true
         end
         ScriptStorage._checkedGodhumanNpcThisSession = true
         pcall(RefreshPlayerData)
+        pcall(RefreshInventory)
+        local matAfter = typeof(GetMissingGodhumanMaterial) == "function" and GetMissingGodhumanMaterial()
+        if matAfter and not HasOwnedGodhuman() then
+            GodHumanFlag = true
+            ScriptStorage._lastGodhumanRemoteReason = "Thiếu nguyên liệu: " .. tostring(matAfter)
+            return false
+        end
         local afterBeli = (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Beli) or 0
         local afterFrags = (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Fragments) or 0
         if not HasOwnedGodhuman() and (afterBeli < 5000000 or afterFrags < 5000) then
             ScriptStorage._godhumanMissingCurrency = true
             ScriptStorage._godhumanCheckCooldown = os.time() + 60
+            ScriptStorage._lastGodhumanRemoteReason = "Thiếu Beli/Frags"
         elseif okCheck and checkRes == 1 then
             ScriptStorage._retryGodhumanAtNpcAt = os.time() + 12
         else
-            ScriptStorage._godhumanCheckCooldown = os.time() + 60
+            local npcFailReason = (okBuy and type(buyRes) == "string" and buyRes)
+                or (okCheck and type(checkRes) == "string" and checkRes)
+                or ("Ancient Monk check=" .. tostring(checkRes) .. ", buy=" .. tostring(buyRes))
+            ScriptStorage._lastGodhumanRemoteReason = npcFailReason
+            warn("[Godhuman] Tại Ancient Monk chưa mua được => " .. tostring(npcFailReason))
+            if not HasOwnedGodhuman() then
+                local missingPrereq = AuditPrerequisiteMeleesForGodhuman()
+                if missingPrereq then
+                    ScriptStorage._lastGodhumanRemoteReason = "Chưa xong võ điều kiện: " .. tostring(missingPrereq)
+                    ScriptStorage._godhumanCheckCooldown = nil
+                    GodHumanFlag = false
+                    return false
+                end
+            end
+            ScriptStorage._godhumanCheckCooldown = os.time() + 90
         end
         return false
     end
