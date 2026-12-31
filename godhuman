@@ -3637,7 +3637,7 @@ function sigmahub()
             if type(res) == "number" and not table.find(BoughtMelees, meleeId) then
                 table.insert(BoughtMelees, meleeId)
             end
-            return res == 1
+            return res == 1 or res == 2
         end
         return Remotes.CommF_:InvokeServer("Buy" .. meleeId)
     end
@@ -9214,13 +9214,15 @@ function sigmahub()
         if SeaIndex == 3 and not ShouldSaveBonesForSoulGuitar() then
             local boneCount = (ScriptStorage.Backpack.Bones and ScriptStorage.Backpack.Bones.Count) or 0
             local nowSecBones = os.time()
-            if boneCount >= 50 and nowSecBones > (BonesCooldown or 0) and (nowSecBones - (ScriptStorage._lastBonesCheckAt or 0)) >= 8 then
+            local rollInterval = (IsFireEssenceGave == false) and 4 or 8
+            if boneCount >= 50 and nowSecBones > (BonesCooldown or 0) and (nowSecBones - (ScriptStorage._lastBonesCheckAt or 0)) >= rollInterval then
                 ScriptStorage._lastBonesCheckAt = nowSecBones
                 local boneStatus, _, _, cooldownText = Remotes.CommF_:InvokeServer("Bones", "Check")
                 DebugLog("Bone State", boneStatus, "Message", cooldownText)
                 if tonumber(boneStatus or 1) == 0 and cooldownText then
                     local timeParts = Split(cooldownText, ":")
-                    local cooldownWait = ((tonumber(timeParts[1] or 0) * 60) + tonumber(timeParts[2] or 0)) * 60
+                    local rawWait = ((tonumber(timeParts[1] or 0) * 60) + tonumber(timeParts[2] or 0)) * 60
+                    local cooldownWait = math.clamp(rawWait, 60, 7200)
                     BonesCooldown = os.time() + math.max(cooldownWait, 300)
                     DebugLog("Next Bones Roll in:", cooldownWait, "seconds")
                 else
@@ -9717,12 +9719,14 @@ function sigmahub()
                 LastActiveQuestTime = os.time()
                 LastKnownTargetName = targetName
                 QuestMissingSince = nil
-                SetTask("SubTask", "Active Quest | Target | " .. tostring(claimedQuestMob))
+                local meleeNote = ScriptStorage._meleeStatusNote
+                SetTask("SubTask", meleeNote and (tostring(meleeNote) .. " | Quest: " .. tostring(claimedQuestMob)) or ("Active Quest | Target | " .. tostring(claimedQuestMob)))
             else
                 QuestMissingSince = QuestMissingSince or os.time()
                 if LastKnownTargetName and (os.time() - QuestMissingSince < 3.5) then
                     targetName = LastKnownTargetName
-                    SetTask("SubTask", "Active Quest (Grace) | Target | " .. tostring(targetName))
+                    local meleeNote = ScriptStorage._meleeStatusNote
+                    SetTask("SubTask", meleeNote and (tostring(meleeNote) .. " | Target: " .. tostring(targetName)) or ("Active Quest (Grace) | Target | " .. tostring(targetName)))
                 else
                     LastKnownTargetName = nil
                     QuestMissingSince = nil
@@ -10079,6 +10083,7 @@ function sigmahub()
         if typeof(IsInActiveRaid) == "function" and IsInActiveRaid() then
             return
         end
+        ScriptStorage._meleeStatusNote = nil
         local madQuest = FunctionsHandler and rawget(FunctionsHandler, "MadScientistQuest")
         if madQuest and madQuest.Methods and madQuest.Methods.Refresh and madQuest.Methods.Refresh:Call() then
             return
@@ -10100,7 +10105,8 @@ function sigmahub()
             local ghLevel = ScriptStorage.Melees["Godhuman"] or 0
             local ghReq = (MeleePrices["Godhuman"] and MeleePrices["Godhuman"].NextLevelRequirement) or 350
             if ScriptStorage.Melees["Godhuman"] and ghLevel < ghReq then
-                SetTask("SubTask", "Melee Mastery | Godhuman | " .. tostring(ghLevel) .. "/" .. tostring(ghReq))
+                ScriptStorage._meleeStatusNote = "Melee Mastery | Godhuman | " .. tostring(ghLevel) .. "/" .. tostring(ghReq)
+                SetTask("SubTask", ScriptStorage._meleeStatusNote)
             end
             return
         end
@@ -10128,7 +10134,8 @@ function sigmahub()
             local missingMat, missingData = typeof(GetMissingGodhumanMaterial) == "function" and GetMissingGodhumanMaterial()
             if missingMat and missingData then
                 GodHumanFlag = true
-                SetTask("SubTask", "Melee | Godhuman | Cần farm " .. tostring(missingMat) .. " (Sea " .. tostring(missingData[2]) .. ")")
+                ScriptStorage._meleeStatusNote = "Melee | Godhuman | Cần farm " .. tostring(missingMat) .. " (Sea " .. tostring(missingData[2]) .. ")"
+                SetTask("SubTask", ScriptStorage._meleeStatusNote)
                 return
             end
         end
@@ -10138,22 +10145,21 @@ function sigmahub()
             local lockSuffix = (SeaIndex == 2 and (ScriptStorage.PlayerData.Level or 0) >= 1500 and ScriptStorage._sea3BlockReason)
                 and (" | " .. tostring(ScriptStorage._sea3BlockReason))
                 or ""
-            SetTask("SubTask", "Melee | Chờ lên Sea " .. tostring(minSea) .. " để lấy " .. meleeName .. lockSuffix)
+            ScriptStorage._meleeStatusNote = "Melee | Chờ lên Sea " .. tostring(minSea) .. " để lấy " .. meleeName .. lockSuffix
+            SetTask("SubTask", ScriptStorage._meleeStatusNote)
             return
         end
 
         -- Nếu võ hiện tại trong thứ tự đã sở hữu nhưng chưa đủ mastery -> chỉ giữ & cày võ này tới khi đủ
         if orderStatus == "need_mastery" then
             local curMas = ScriptStorage.Melees[meleeName] or 0
-            SetTask(
-                "SubTask",
-                "Melee Mastery | "
-                    .. meleeName
-                    .. " | "
-                    .. tostring(curMas)
-                    .. "/"
-                    .. tostring(Data.NextLevelRequirement)
-            )
+            ScriptStorage._meleeStatusNote = "Melee Mastery | "
+                .. meleeName
+                .. " | "
+                .. tostring(curMas)
+                .. "/"
+                .. tostring(Data.NextLevelRequirement)
+            SetTask("SubTask", ScriptStorage._meleeStatusNote)
             if not GetMeleeTool(meleeName) then
                 if (os.clock() - (ScriptStorage._lastRespawnAt or 0)) < 2.5 then
                     return
@@ -10208,9 +10214,19 @@ function sigmahub()
                     return
                 end
                 SetTask("SubTask", "Melee | Đang kiểm tra & nhận " .. meleeName)
-                Data.Buy()
-                task.wait(0.45)
-                ReconcileMeleeCache()
+                if meleeName ~= "Dragon Claw" and meleeName ~= "Electric Claw" then
+                    pcall(function()
+                        Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("Buy" .. meleeId, true)
+                        Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("Buy" .. meleeId)
+                    end)
+                    task.wait(0.35)
+                    ReconcileMeleeCache()
+                end
+                if not GetMeleeTool(meleeName) then
+                    Data.Buy()
+                    task.wait(0.45)
+                    ReconcileMeleeCache()
+                end
                 local toolNow = GetMeleeTool(meleeName)
                 if not toolNow then
                     pcall(RefreshPlayerData)
@@ -10235,6 +10251,7 @@ function sigmahub()
                         end
                         if not toolNow then
                             ScriptStorage._meleeBuyCooldown[meleeName] = os.time() + 15
+                            ScriptStorage._meleeStatusNote = "Melee | Đợi nhận " .. meleeName .. " (thử lại sau 15s)"
                             return
                         end
                     end
@@ -10247,6 +10264,7 @@ function sigmahub()
                     return
                 end
             else
+                ScriptStorage._meleeStatusNote = "Melee | Chờ thử nhận lại " .. meleeName
                 return
             end
         end
@@ -10256,16 +10274,14 @@ function sigmahub()
         local playerData = ScriptStorage.PlayerData
         for currencyName, requiredAmount in pairs(Data.Price or {}) do
             if (playerData[currencyName] or 0) < requiredAmount then
-                SetTask(
-                    "SubTask",
-                    "Melee Purchase | "
-                        .. meleeName
-                        .. " | Need "
-                        .. currencyName
-                        .. " ("
-                        .. tostring(requiredAmount)
-                        .. ")"
-                )
+                ScriptStorage._meleeStatusNote = "Melee | "
+                    .. meleeName
+                    .. " | Thiếu "
+                    .. currencyName
+                    .. " ("
+                    .. tostring(requiredAmount)
+                    .. ")"
+                SetTask("SubTask", ScriptStorage._meleeStatusNote)
                 return
             end
         end
@@ -10275,6 +10291,14 @@ function sigmahub()
             if (ScriptStorage.Melees["Dragon Talon"] or 0) > 0 or GetMeleeTool("Dragon Talon") then
                 IsFireEssenceGave = true
             else
+                local hasFireEssenceTool = (ScriptStorage.Tools and ScriptStorage.Tools["Fire Essence"] ~= nil)
+                    or (LocalPlayer:FindFirstChild("Backpack") and LocalPlayer.Backpack:FindFirstChild("Fire Essence") ~= nil)
+                    or (LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Fire Essence") ~= nil)
+                if hasFireEssenceTool then
+                    ScriptStorage._meleeStatusNote = "Dragon Talon | Đang mang Fire Essence tới Uzoth"
+                    SetTask("SubTask", ScriptStorage._meleeStatusNote)
+                    return
+                end
                 local nowEssence = os.time()
                 if
                     IsFireEssenceGave == nil
@@ -10287,7 +10311,14 @@ function sigmahub()
                 end
             end
             if not IsFireEssenceGave then
-                SetTask("SubTask", "Dragon Talon | Waiting for Fire Essence from Bones")
+                local boneCountNow = (ScriptStorage.Backpack and ScriptStorage.Backpack.Bones and ScriptStorage.Backpack.Bones.Count) or 0
+                local boneRem = (BonesCooldown and BonesCooldown > os.time()) and (BonesCooldown - os.time()) or 0
+                if boneCountNow >= 500 and boneRem > 0 then
+                    ScriptStorage._meleeStatusNote = "Dragon Talon | Thiếu Fire Essence (Chờ Bones: " .. tostring(math.ceil(boneRem / 60)) .. "m)"
+                else
+                    ScriptStorage._meleeStatusNote = "Dragon Talon | Cần farm Bones đổi Fire Essence (" .. tostring(boneCountNow) .. ")"
+                end
+                SetTask("SubTask", ScriptStorage._meleeStatusNote)
                 return
             end
         end
@@ -10303,14 +10334,18 @@ function sigmahub()
             local missingMat = typeof(GetMissingGodhumanMaterial) == "function" and GetMissingGodhumanMaterial()
             if missingMat then
                 GodHumanFlag = true
+                ScriptStorage._meleeStatusNote = "Godhuman | Thiếu nguyên liệu: " .. tostring(missingMat)
                 return
             end
             if ScriptStorage._godhumanCheckCooldown and os.time() < ScriptStorage._godhumanCheckCooldown then
+                ScriptStorage._meleeStatusNote = "Godhuman | Chưa đủ điều kiện mở khóa - tiếp tục farm"
                 return
             end
             if not VerifyAndEquipGodhumanAtNpc() then
                 if typeof(GetMissingGodhumanMaterial) == "function" and GetMissingGodhumanMaterial() then
                     GodHumanFlag = true
+                else
+                    ScriptStorage._meleeStatusNote = "Godhuman | Chưa đủ điều kiện mở khóa - tiếp tục farm"
                 end
             end
             return
@@ -10321,7 +10356,8 @@ function sigmahub()
                 return
             end
             if (ScriptStorage.Melees["Electro"] or 0) < 400 then
-                SetTask("SubTask", "Melee | Chờ Electro đủ 400 mastery để lấy Electric Claw")
+                ScriptStorage._meleeStatusNote = "Melee | Chờ Electro đủ 400 mastery để lấy Electric Claw"
+                SetTask("SubTask", ScriptStorage._meleeStatusNote)
                 return
             end
             ScriptStorage._meleeBuyCooldown = ScriptStorage._meleeBuyCooldown or {}
@@ -10335,6 +10371,7 @@ function sigmahub()
         if Data.Requirements() and not GetMeleeTool(meleeName) then
             ScriptStorage._meleeBuyCooldown = ScriptStorage._meleeBuyCooldown or {}
             if (ScriptStorage._meleeBuyCooldown[meleeName] or 0) > os.time() then
+                ScriptStorage._meleeStatusNote = "Melee | Chờ thử lại mua " .. meleeName
                 return
             end
             local npcName = BindedMeleeNPCNames and BindedMeleeNPCNames[meleeId]
@@ -10375,14 +10412,16 @@ function sigmahub()
                         ScriptStorage._meleeBuyCooldown[meleeName] = os.time() + 10
                         local hopRem = (typeof(getgenv().__KaitunHopWaitRemaining) == "function" and getgenv().__KaitunHopWaitRemaining()) or 0
                         if SeaIndex == 2 and not hasWaterKeyNow and hopRem > 0 then
-                            SetTask("SubTask", "Melee | Sharkman Karate | Chờ Hop tìm Tide Keeper (" .. tostring(hopRem) .. "s)")
+                            ScriptStorage._meleeStatusNote = "Melee | Sharkman Karate | Chờ Hop tìm Tide Keeper (" .. tostring(hopRem) .. "s)"
                         else
-                            SetTask("SubTask", "Melee | Cần Water Key (Tide Keeper) để mở Sharkman Karate")
+                            ScriptStorage._meleeStatusNote = "Melee | Cần Water Key (Tide Keeper) để mở Sharkman Karate"
                         end
+                        SetTask("SubTask", ScriptStorage._meleeStatusNote)
                         return
                     end
                     ScriptStorage._meleeBuyCooldown[meleeName] = os.time() + 45
-                    SetTask("SubTask", "Melee | Thiếu điều kiện " .. meleeName .. " - tiếp tục farm")
+                    ScriptStorage._meleeStatusNote = "Melee | Thiếu điều kiện " .. meleeName .. " - tiếp tục farm"
+                    SetTask("SubTask", ScriptStorage._meleeStatusNote)
                     return
                 elseif okProbe and probeRes ~= nil then
                     if meleeName == "Sharkman Karate" then
@@ -10397,7 +10436,17 @@ function sigmahub()
                     Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuySharkmanKarate")
                 end)
             else
-                Data.Buy()
+                if meleeName ~= "Dragon Claw" then
+                    pcall(function()
+                        Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("Buy" .. meleeId, true)
+                        Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("Buy" .. meleeId)
+                    end)
+                    task.wait(0.35)
+                    ReconcileMeleeCache()
+                end
+                if not GetMeleeTool(meleeName) then
+                    Data.Buy()
+                end
             end
             task.wait(0.5)
             ReconcileMeleeCache()
@@ -10406,6 +10455,7 @@ function sigmahub()
                 ScriptStorage._meleeBuyCooldown[meleeName] = os.time() + 15
             else
                 CanPurchase[meleeName] = true
+                ScriptStorage._meleeStatusNote = nil
                 MeleeCheck(GetMeleeTool(meleeName))
             end
         end
@@ -14416,7 +14466,10 @@ function sigmahub()
             FunctionsHandler.UtillyItemsActivitation:Set("CurrentProgressLevel", "Soul Reaper Spawner")
             return "Soul Reaper Spawner"
         end
-        if ScriptStorage.Tools["Fire Essence"] then
+        local hasFireEssenceToolNow = (ScriptStorage.Tools and ScriptStorage.Tools["Fire Essence"] ~= nil)
+            or (bpCheck and bpCheck:FindFirstChild("Fire Essence") ~= nil)
+            or (charCheck and charCheck:FindFirstChild("Fire Essence") ~= nil)
+        if hasFireEssenceToolNow then
             FunctionsHandler.UtillyItemsActivitation:Set("CurrentProgressLevel", "Uzoth")
             return "Uzoth"
         end
@@ -20872,7 +20925,8 @@ function sigmahub()
                             local boneStatus, _, _, cooldownText = Remotes.CommF_:InvokeServer("Bones", "Check")
                             if tonumber(boneStatus or 1) == 0 and cooldownText then
                                 local timeParts = Split(cooldownText, ":")
-                                local cooldownWait = ((tonumber(timeParts[1] or 0) * 60) + tonumber(timeParts[2] or 0)) * 60
+                                local rawWait = ((tonumber(timeParts[1] or 0) * 60) + tonumber(timeParts[2] or 0)) * 60
+                                local cooldownWait = math.clamp(rawWait, 60, 7200)
                                 BonesCooldown = os.time() + math.max(cooldownWait, 300)
                             else
                                 Remotes.CommF_:InvokeServer("Bones", "Buy", 1, 1)
