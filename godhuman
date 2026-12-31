@@ -1,5 +1,5 @@
 --[[
-  NatAov Kaitun - Build Note: REV-2026-12-08-CDK-V3
+  NatAov Kaitun - Build Note: GODHUMAN
   Lich su sua:
   - [REV-CDK-V1] Bat CursedDualKatana vao TasksOrder; fix loi nil Mastery khi kiem tra Yama/Tushita; them tu cay Mastery Yama/Tushita len 350; fix return false chan toan bo trial CDK; fix Good 1/2/3, Evil 1/2/3, DoDimension va them danh Boss Cursed Skeleton.
   - [REV-CDK-V2] Gan nhan REV: CDK-V2 len UI; chong LevelFarm ghi de mat trang thai thieu Yama/Tushita/CDK tren Sub Farm Status; bo sung check getInventory cho Yama/Tushita/CDK; cho Tushita tu dong hop tim rip_indra True Form (chua mo cua) hoac Boss Longma (da mo cua) kem bao ro dang thieu gi.
@@ -10,6 +10,7 @@ repeat
 until game:IsLoaded() and game.Players.LocalPlayer
 
 getgenv().AutoKaitun = true
+getgenv().__KaitunCompletedStop = false
 pcall(function()
     local function CollectGuiContainers()
         local list = {}
@@ -142,7 +143,7 @@ pcall(function()
         Default     = true,
         SaveId      = "auto_kaitun",
         Callback    = function(Value)
-            if not Value and (os.clock() - uiCreatedAt) < 2.5 then
+            if not Value and (os.clock() - uiCreatedAt) < 2.5 and not getgenv().__KaitunCompletedStop then
                 getgenv().AutoKaitun = true
                 pcall(function()
                     if kaitunToggle and kaitunToggle.SetValue then
@@ -154,6 +155,9 @@ pcall(function()
                 return
             end
             getgenv().AutoKaitun = Value
+            if getgenv().__SuppressKaitunToggleNotify then
+                return
+            end
             if Value then
                 getgenv().NatAov_Notify("Kaitun", "Đã bật Auto Kaitun")
             else
@@ -162,7 +166,23 @@ pcall(function()
         end
     })
 
+    getgenv().NatAov_SetAutoKaitun = function(val, silent)
+        getgenv().__SuppressKaitunToggleNotify = (silent == true)
+        getgenv().AutoKaitun = (val == true)
+        pcall(function()
+            if kaitunToggle and kaitunToggle.SetValue then
+                kaitunToggle:SetValue(val == true)
+            elseif kaitunToggle and kaitunToggle.Set then
+                kaitunToggle:Set(val == true)
+            end
+        end)
+        getgenv().__SuppressKaitunToggleNotify = false
+    end
+
     local function forceToggleOn()
+        if getgenv().__KaitunCompletedStop then
+            return
+        end
         getgenv().AutoKaitun = true
         pcall(function()
             if kaitunToggle and kaitunToggle.SetValue then
@@ -3370,6 +3390,120 @@ function sigmahub()
             return false
         end
         return true
+    end
+    function GetCurrentAccountLevel()
+        local lvl = 0
+        pcall(function()
+            local dataFolder = LocalPlayer and LocalPlayer:FindFirstChild("Data")
+            local lvlObj = dataFolder and dataFolder:FindFirstChild("Level")
+            if lvlObj and tonumber(lvlObj.Value) then
+                lvl = tonumber(lvlObj.Value)
+            end
+        end)
+        local cachedLvl = (ScriptStorage and ScriptStorage.PlayerData and tonumber(ScriptStorage.PlayerData.Level)) or 0
+        if cachedLvl > lvl then
+            lvl = cachedLvl
+        end
+        return lvl
+    end
+    function GetGodhumanMastery()
+        local bestMas = 0
+        local ghTool = GetMeleeTool and GetMeleeTool("Godhuman")
+        if ghTool then
+            local lvlObj = ghTool:FindFirstChild("Level")
+            local val = (lvlObj and tonumber(lvlObj.Value)) or 0
+            if val > bestMas then
+                bestMas = val
+            end
+            if ScriptStorage and ScriptStorage.Melees and val > (tonumber(ScriptStorage.Melees["Godhuman"]) or 0) then
+                ScriptStorage.Melees["Godhuman"] = val
+                if SaveMeleeCache then
+                    SaveMeleeCache()
+                end
+            end
+        end
+        local bpEntry = ScriptStorage and ScriptStorage.Backpack and ScriptStorage.Backpack["Godhuman"]
+        if type(bpEntry) == "table" and tonumber(bpEntry.Mastery) and tonumber(bpEntry.Mastery) > bestMas then
+            bestMas = tonumber(bpEntry.Mastery)
+        end
+        local cachedMas = (ScriptStorage and ScriptStorage.Melees and tonumber(ScriptStorage.Melees["Godhuman"])) or 0
+        if cachedMas > bestMas then
+            bestMas = cachedMas
+        end
+        return bestMas
+    end
+    function IsAccountCompletedMaxGodhuman600()
+        local curLevel = GetCurrentAccountLevel()
+        if curLevel < (MaxLevel or 2800) then
+            return false, curLevel, 0
+        end
+        local ownsGh = HasOwnedGodhuman() or (GetMeleeTool and GetMeleeTool("Godhuman") ~= nil)
+        if not ownsGh then
+            return false, curLevel, 0
+        end
+        local ghMastery = GetGodhumanMastery()
+        if ghMastery >= 600 then
+            return true, curLevel, ghMastery
+        end
+        return false, curLevel, ghMastery
+    end
+    function StopScriptAccountCompleted(curLevel, ghMastery)
+        if getgenv().__KaitunCompletedStop then
+            return true
+        end
+        getgenv().__KaitunCompletedStop = true
+        getgenv().AutoKaitun = false
+        _G.Stop = true
+        getgenv().__AutoGachaFlying = false
+        getgenv().__KaitunHopInProgress = false
+        pcall(function()
+            if SaveMeleeCache then
+                SaveMeleeCache()
+            end
+        end)
+        pcall(function()
+            if Storage and Storage.Save then
+                Storage:Save()
+            end
+        end)
+        pcall(function()
+            if TweenController and TweenController.Reset then
+                TweenController.Reset(true)
+            end
+        end)
+        getgenv().__KaitunSessionId = (getgenv().__KaitunSessionId or 0) + 1
+        getgenv().__NatAovMainRunnerId = (getgenv().__NatAovMainRunnerId or 0) + 1
+        pcall(function()
+            if getgenv().NatAov_SetAutoKaitun then
+                getgenv().NatAov_SetAutoKaitun(false, true)
+            end
+        end)
+        local doneMain = "Hoàn thành Acc | Max Lv (" .. tostring(curLevel) .. ") & Godhuman (" .. tostring(ghMastery) .. "/600)"
+        local doneSub = "Đã tự động ngưng script (Acc đã xong)"
+        getgenv().__KaitunCompletedMainText = doneMain
+        getgenv().__KaitunCompletedSubText = doneSub
+        pcall(function()
+            if getgenv().NatAov_SetMainTask then
+                getgenv().NatAov_SetMainTask(doneMain)
+            end
+            if getgenv().NatAov_SetSubTask then
+                getgenv().NatAov_SetSubTask(doneSub)
+            end
+        end)
+        pcall(function()
+            alert("Hoàn Thành Kaitun", "Đã đạt Lv " .. tostring(curLevel) .. " và Godhuman " .. tostring(ghMastery) .. "/600! Đã ngưng script.")
+        end)
+        return true
+    end
+    function CheckAndStopIfAccountCompleted()
+        if getgenv().__KaitunCompletedStop then
+            return true
+        end
+        local done, curLevel, ghMastery = IsAccountCompletedMaxGodhuman600()
+        if done then
+            return StopScriptAccountCompleted(curLevel, ghMastery)
+        end
+        return false
     end
     function GetMissingGodhumanMaterial()
         if not GodhumanMaterials then
@@ -21069,36 +21203,49 @@ function sigmahub()
             end
         end
     end)
-    while task.wait(0.15) do
-        if not getgenv().AutoKaitun or not IsCurrentSession() then
-            break
+    if GetCurrentAccountLevel() >= (MaxLevel or 2800) and GetGodhumanMastery() < 600 and not GetMeleeTool("Godhuman") and SeaIndex == 3 then
+        local okProbe, resProbe = pcall(function()
+            return Remotes.CommF_:InvokeServer("BuyGodhuman", true)
+        end)
+        if okProbe and (resProbe == 1 or resProbe == 2) then
+            pcall(VerifyAndEquipGodhumanAtNpc)
         end
-        -- Không Hop khi Idle timeout để tránh ngắt quãng lúc farm
-        if false and Config.Configuration.HopWhenIdle and LastIdling and os.time() - LastIdling > 480.0 then
-            Hop("Idle timeout")
-        end
-        if not AnimationDelay or os.time() - AnimationDelay > 60 then
-            AnimationDelay = os.time()
-            local animIdStr = FarmAnimation and tostring(FarmAnimation.AnimationId or "")
-            if animIdStr and string.match(animIdStr, "%d+$") then
-                local char = LocalPlayer and LocalPlayer.Character
-                local hum = char and char:FindFirstChildOfClass("Humanoid")
-                if hum and hum.Health > 0 then
-                    pcall(function()
-                        hum:LoadAnimation(FarmAnimation):Play()
-                    end)
+    end
+    if not CheckAndStopIfAccountCompleted() then
+        while task.wait(0.15) do
+            if CheckAndStopIfAccountCompleted() or not getgenv().AutoKaitun or not IsCurrentSession() then
+                break
+            end
+            -- Không Hop khi Idle timeout để tránh ngắt quãng lúc farm
+            if false and Config.Configuration.HopWhenIdle and LastIdling and os.time() - LastIdling > 480.0 then
+                Hop("Idle timeout")
+            end
+            if not AnimationDelay or os.time() - AnimationDelay > 60 then
+                AnimationDelay = os.time()
+                local animIdStr = FarmAnimation and tostring(FarmAnimation.AnimationId or "")
+                if animIdStr and string.match(animIdStr, "%d+$") then
+                    local char = LocalPlayer and LocalPlayer.Character
+                    local hum = char and char:FindFirstChildOfClass("Humanoid")
+                    if hum and hum.Health > 0 then
+                        pcall(function()
+                            hum:LoadAnimation(FarmAnimation):Play()
+                        end)
+                    end
                 end
             end
-        end
-        local meleeOk, meleeErr = xpcall(function()
-            FunctionsHandler.MeleesController.Methods.Start:Call()
-        end, debug.traceback)
-        if not meleeOk then
-            Report("Lỗi MeleesController: " .. tostring(meleeErr), "LỖI MELEE")
-        end
-        local taskSuccess, taskError = xpcall(RefreshTasksData, debug.traceback)
-        if not taskSuccess then
-            Report("Lỗi trong quá trình thực thi tác vụ: " .. tostring(taskError), "LỖI TÁC VỤ")
+            local meleeOk, meleeErr = xpcall(function()
+                FunctionsHandler.MeleesController.Methods.Start:Call()
+            end, debug.traceback)
+            if not meleeOk then
+                Report("Lỗi MeleesController: " .. tostring(meleeErr), "LỖI MELEE")
+            end
+            if CheckAndStopIfAccountCompleted() or not getgenv().AutoKaitun or not IsCurrentSession() then
+                break
+            end
+            local taskSuccess, taskError = xpcall(RefreshTasksData, debug.traceback)
+            if not taskSuccess then
+                Report("Lỗi trong quá trình thực thi tác vụ: " .. tostring(taskError), "LỖI TÁC VỤ")
+            end
         end
     end
 
@@ -21306,15 +21453,19 @@ function sigmahub()
             end
         end)
     end
-    StartWebhookMonitor()
+    if IsCurrentSession() and not getgenv().__KaitunCompletedStop then
+        StartWebhookMonitor()
+    end
 end
 
 -- ==============================================================================
 -- BỘ ĐIỀU KHIỂN BẬT / TẮT KAITUN QUA getgenv().AutoKaitun
 -- ==============================================================================
-getgenv().AutoKaitun = true
-if getgenv().NatAov_Notify then
-    pcall(getgenv().NatAov_Notify, "Kaitun", "Đã tự động bật Auto Kaitun")
+if not getgenv().__KaitunCompletedStop then
+    getgenv().AutoKaitun = true
+    if getgenv().NatAov_Notify then
+        pcall(getgenv().NatAov_Notify, "Kaitun", "Đã tự động bật Auto Kaitun")
+    end
 end
 
 -- Huỷ mọi tween đang chạy + trả lại trạng thái bình thường cho player,
@@ -21360,11 +21511,20 @@ local function KaitunRestorePlayerState()
         DisconnectAll(ScriptStorage.Connections)
     end
 
-    if getgenv().NatAov_SetMainTask then
-        pcall(getgenv().NatAov_SetMainTask, "Disabled")
-    end
-    if getgenv().NatAov_SetSubTask then
-        pcall(getgenv().NatAov_SetSubTask, "Disabled")
+    if getgenv().__KaitunCompletedStop then
+        if getgenv().NatAov_SetMainTask and getgenv().__KaitunCompletedMainText then
+            pcall(getgenv().NatAov_SetMainTask, getgenv().__KaitunCompletedMainText)
+        end
+        if getgenv().NatAov_SetSubTask and getgenv().__KaitunCompletedSubText then
+            pcall(getgenv().NatAov_SetSubTask, getgenv().__KaitunCompletedSubText)
+        end
+    else
+        if getgenv().NatAov_SetMainTask then
+            pcall(getgenv().NatAov_SetMainTask, "Disabled")
+        end
+        if getgenv().NatAov_SetSubTask then
+            pcall(getgenv().NatAov_SetSubTask, "Disabled")
+        end
     end
 end
 
@@ -21503,7 +21663,7 @@ task.spawn(function()
     end
 
     local function WaitForGachaReady()
-        while getgenv().__NatAovMainRunnerId == mainRunnerToken do
+        while getgenv().__NatAovMainRunnerId == mainRunnerToken and not getgenv().__KaitunCompletedStop do
             LocalPlayer = LocalPlayer or Players.LocalPlayer
             local char = LocalPlayer and LocalPlayer.Character
             local dataFolder = LocalPlayer and LocalPlayer:FindFirstChild("Data")
@@ -21726,7 +21886,7 @@ task.spawn(function()
     end
 
     local function FlyAndGachaZioles()
-        if not getgenv().AutoKaitun or _G.Stop then return end
+        if getgenv().__KaitunCompletedStop or not getgenv().AutoKaitun or _G.Stop then return end
         local nowSec = os.clock()
         if nowSec < _nextGachaTryAt then return end
         if getgenv().LoadingRaidFruit
@@ -21917,7 +22077,7 @@ task.spawn(function()
 
         if warpConn then pcall(function() warpConn:Disconnect() end) end
         getgenv().__AutoGachaFlying = false
-        if typeof(SetTask) == "function" then
+        if not getgenv().__KaitunCompletedStop and typeof(SetTask) == "function" then
             pcall(SetTask, "SubTask", "")
         end
         if not okRun then
@@ -21929,11 +22089,11 @@ task.spawn(function()
     if not WaitForGachaReady() then
         return
     end
-    while getgenv().__NatAovMainRunnerId == mainRunnerToken do
+    while getgenv().__NatAovMainRunnerId == mainRunnerToken and not getgenv().__KaitunCompletedStop do
         repeat
             task.wait(2)
-        until (getgenv().AutoKaitun and not _G.Stop) or getgenv().__NatAovMainRunnerId ~= mainRunnerToken
-        if getgenv().__NatAovMainRunnerId ~= mainRunnerToken then
+        until (getgenv().AutoKaitun and not _G.Stop) or getgenv().__NatAovMainRunnerId ~= mainRunnerToken or getgenv().__KaitunCompletedStop
+        if getgenv().__NatAovMainRunnerId ~= mainRunnerToken or getgenv().__KaitunCompletedStop then
             break
         end
         FlyAndGachaZioles()
