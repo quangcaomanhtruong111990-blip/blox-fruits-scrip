@@ -3437,14 +3437,29 @@ function sigmahub()
                 return true
             end
         end
-        local serverConfirmedReady = okRemoteCheck and (remoteCheckRes == 1 or remoteCheckRes == 2)
+        local remoteStr = (okRemoteCheck and type(remoteCheckRes) == "string") and remoteCheckRes or nil
+        local lowerRemoteStr = remoteStr and string.lower(remoteStr) or ""
+        local remoteNeedsNpcProximity = remoteStr ~= nil and (
+            string.find(lowerRemoteStr, "near", 1, true) ~= nil
+            or string.find(lowerRemoteStr, "close", 1, true) ~= nil
+            or string.find(lowerRemoteStr, "next to", 1, true) ~= nil
+            or string.find(lowerRemoteStr, "distance", 1, true) ~= nil
+            or string.find(lowerRemoteStr, "person", 1, true) ~= nil
+        )
+        local serverConfirmedReady = (okRemoteCheck and (remoteCheckRes == 1 or remoteCheckRes == 2)) or remoteNeedsNpcProximity
         if not HasOwnedGodhuman() and not serverConfirmedReady then
+            local reasonText = remoteStr or ("res=" .. tostring(remoteCheckRes))
+            if ScriptStorage._lastGodhumanRemoteReason ~= reasonText then
+                ScriptStorage._lastGodhumanRemoteReason = reasonText
+                warn("[Godhuman] BuyGodhuman(true) => " .. tostring(reasonText))
+            end
             ScriptStorage._checkedGodhumanNpcThisSession = true
             ScriptStorage._godhumanMissingCurrency = (not hasPurchaseCurrency) and true or nil
             ScriptStorage._godhumanCheckCooldown = os.time() + 180
             GodHumanFlag = false
             return false
         end
+        ScriptStorage._lastGodhumanRemoteReason = nil
         local reached = FlyToMeleeNpc("Ancient Monk", "Godhuman | Đi tới NPC Ancient Monk để kiểm tra")
         if not reached then
             return false
@@ -6413,14 +6428,17 @@ function sigmahub()
                 -- Boss chưa hồi sinh trên server
                 local readyForItemGrind = typeof(IsGodhumanAndMaxLevelReady) == "function" and IsGodhumanAndMaxLevelReady()
                 local currentSettings = getgenv().SettingFarm or farmSettings
+                local hopReason = "Rainbow Haki - Finding " .. tostring(activeBoss)
                 local canHopBoss = readyForItemGrind
                     and currentSettings
                     and currentSettings["Setting Hop"]
-                    and currentSettings["Setting Hop"]["Hop Find Boss"]
+                    and currentSettings["Setting Hop"]["Hop Find Boss"] ~= false
+                    and typeof(getgenv().__KaitunCanSafeHop) == "function"
+                    and getgenv().__KaitunCanSafeHop(false, hopReason)
                 if canHopBoss then
                     SetTask("MainTask", "Rainbow Haki | Boss Not Spawned | Hopping Server...")
                     alert("Rainbow Haki", "Boss " .. activeBoss .. " not spawned! Hopping server...")
-                    Hop("Rainbow Haki - Finding " .. activeBoss)
+                    Hop(hopReason)
                     task.wait(5)
                 else
                     SetTask("MainTask", "Rainbow Haki | Waiting Respawn | " .. activeBoss)
@@ -9156,7 +9174,8 @@ function sigmahub()
                             and (iceBoss:GetAttribute("FailureCount") or 0) < 3
                         local hopSet = currentSettings and currentSettings["Setting Hop"]
                         local hopFindBoss = not (hopSet and hopSet["Hop Find Boss"] == false)
-                        if hasHiddenKey or iceAdmiralAlive or hopFindBoss then
+                        local readyForRengokuHop = typeof(IsGodhumanAndMaxLevelReady) == "function" and IsGodhumanAndMaxLevelReady()
+                        if hasHiddenKey or iceAdmiralAlive or (hopFindBoss and readyForRengokuHop) then
                             return true, "Hidden Key"
                         end
                     end
@@ -10050,11 +10069,14 @@ function sigmahub()
                 else
                     SetTask("MainTask", "Saber Quest | Saber Expert | Waiting for Boss to Spawn")
                     TweenController.Create(CFrame.new(-1461, 30, -51))
-                    if (ScriptStorage.PlayerData and (ScriptStorage.PlayerData.Level or 0) >= 700)
+                    local curSettingsSaber = getgenv().SettingFarm or farmSettings
+                    local hopFindBossSaber = not (curSettingsSaber and curSettingsSaber["Setting Hop"] and curSettingsSaber["Setting Hop"]["Hop Find Boss"] == false)
+                    if hopFindBossSaber
+                        and (ScriptStorage.PlayerData and (ScriptStorage.PlayerData.Level or 0) >= 700)
                         and typeof(IsGodhumanAndMaxLevelReady) == "function"
                         and IsGodhumanAndMaxLevelReady()
                         and typeof(getgenv().__KaitunCanSafeHop) == "function"
-                        and getgenv().__KaitunCanSafeHop()
+                        and getgenv().__KaitunCanSafeHop(false, "Saber Quest - Finding Saber Expert")
                     then
                         Hop("Saber Quest - Finding Saber Expert")
                     end
@@ -10111,6 +10133,7 @@ function sigmahub()
             return
         end
         if not Config.Items.AutoFullyMelees then
+            ScriptStorage._meleeStatusNote = "Melee | AutoFullyMelees đang TẮT"
             return
         end
 
@@ -10338,14 +10361,16 @@ function sigmahub()
                 return
             end
             if ScriptStorage._godhumanCheckCooldown and os.time() < ScriptStorage._godhumanCheckCooldown then
-                ScriptStorage._meleeStatusNote = "Godhuman | Chưa đủ điều kiện mở khóa - tiếp tục farm"
+                local ghReason = ScriptStorage._lastGodhumanRemoteReason
+                ScriptStorage._meleeStatusNote = ghReason and ("Godhuman | " .. tostring(ghReason):sub(1, 55)) or "Godhuman | Chưa đủ điều kiện mở khóa - tiếp tục farm"
                 return
             end
             if not VerifyAndEquipGodhumanAtNpc() then
                 if typeof(GetMissingGodhumanMaterial) == "function" and GetMissingGodhumanMaterial() then
                     GodHumanFlag = true
                 else
-                    ScriptStorage._meleeStatusNote = "Godhuman | Chưa đủ điều kiện mở khóa - tiếp tục farm"
+                    local ghReason = ScriptStorage._lastGodhumanRemoteReason
+                    ScriptStorage._meleeStatusNote = ghReason and ("Godhuman | " .. tostring(ghReason):sub(1, 55)) or "Godhuman | Chưa đủ điều kiện mở khóa - tiếp tục farm"
                 end
             end
             return
@@ -10695,7 +10720,9 @@ function sigmahub()
                 else
                     ScriptStorage._jeremyMissingSince = ScriptStorage._jeremyMissingSince or os.time()
                     if (os.time() - ScriptStorage._jeremyMissingSince) >= 4 then
-                        if typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop() then
+                        local curSetBartilo = getgenv().SettingFarm or farmSettings
+                        local allowJeremyHop = not (curSetBartilo and curSetBartilo["Setting Hop"] and curSetBartilo["Setting Hop"]["Hop Find Boss"] == false)
+                        if allowJeremyHop and typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop(false, "Find Jeremy (Bartilo Quest)") then
                             SetTask("MainTask", "Sea 3 Unlock | Bartilo (Jeremy) | Hopping Server for Boss")
                             alert("Bartilo Quest", "Jeremy not spawned! Hopping server...")
                             Hop("Find Jeremy (Bartilo Quest)")
@@ -14373,7 +14400,7 @@ function sigmahub()
                             if ScriptStorage._bossSkipUntil then
                                 ScriptStorage._bossSkipUntil["Don Swan"] = nil
                             end
-                            if typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop() then
+                            if typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop(false, "Find Don Swan") then
                                 FunctionsHandler.UtillyItemsActivitation:Set("CurrentProgressLevel", "HopDonSwan")
                                 return "HopDonSwan"
                             end
@@ -14495,7 +14522,13 @@ function sigmahub()
                         return Remotes.CommF_:InvokeServer("BuySharkmanKarate", true)
                     end)
                     if okSharkCheck and resSharkCheck ~= nil then
-                        hasSharkmanKaratePrereq = (typeof(resSharkCheck) == "string")
+                        local lowSharkMsg = typeof(resSharkCheck) == "string" and string.lower(resSharkCheck) or ""
+                        local missingStats = string.find(lowSharkMsg, "mastery", 1, true)
+                            or string.find(lowSharkMsg, "level", 1, true)
+                            or string.find(lowSharkMsg, "money", 1, true)
+                            or string.find(lowSharkMsg, "beli", 1, true)
+                            or string.find(lowSharkMsg, "fragment", 1, true)
+                        hasSharkmanKaratePrereq = (typeof(resSharkCheck) == "string") and (not missingStats)
                     end
                 end
                 if hasSharkmanKaratePrereq == true then
@@ -14542,7 +14575,7 @@ function sigmahub()
                         and not hasSpecialItemHold
                         and not hasSpecialBoss
                         and typeof(getgenv().__KaitunCanSafeHop) == "function"
-                        and getgenv().__KaitunCanSafeHop()
+                        and getgenv().__KaitunCanSafeHop(false, "Find Boss Tide Keeper (Water Key)")
                     then
                         FunctionsHandler.UtillyItemsActivitation:Set("CurrentProgressLevel", "HopTideKeeper")
                         return "HopTideKeeper"
@@ -14559,7 +14592,8 @@ function sigmahub()
             )
             local hopSetHk = currentSettingsHk and currentSettingsHk["Setting Hop"]
             local hopFindBossHk = not (hopSetHk and hopSetHk["Hop Find Boss"] == false)
-            if not prioritizeGh and wantRengokuHk and (ScriptStorage.PlayerData.Level or 0) >= 700 then
+            local readyForRengokuItem = typeof(IsGodhumanAndMaxLevelReady) == "function" and IsGodhumanAndMaxLevelReady()
+            if not prioritizeGh and readyForRengokuItem and wantRengokuHk and (ScriptStorage.PlayerData.Level or 0) >= 700 then
                 if not ScriptStorage.Backpack or next(ScriptStorage.Backpack) == nil then
                     pcall(RefreshInventory)
                 end
@@ -14614,7 +14648,7 @@ function sigmahub()
                         local hasSpecialBoss = typeof(HasSea2LiveSpecialBossOpportunity) == "function"
                             and HasSea2LiveSpecialBossOpportunity()
                         if not farmingOtherSea2 and not iceAlive and not tideWait and not swanWait and not hasSpecialItemHold and not hasSpecialBoss then
-                            if typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop() then
+                            if typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop(false, "Find Awakened Ice Admiral (Hidden Key)") then
                                 FunctionsHandler.UtillyItemsActivitation:Set("CurrentProgressLevel", "HopIceAdmiral")
                                 return "HopIceAdmiral"
                             elseif typeof(getgenv().__KaitunHopWaitRemaining) == "function" then
@@ -15835,7 +15869,7 @@ function sigmahub()
                     ScriptStorage.CdkPipelineNote = "Yama: Giữ vật phẩm hiếm - tạm dừng Hop tìm Elite (" .. tostring(eliteCount) .. "/30)"
                     return
                 end
-                local canHop = typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop()
+                local canHop = typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop(false, "Yama Quest - Find Elite Hunter")
                 if canHop then
                     ScriptStorage.CdkPipelineNote = "Yama: Không có Elite -> Đang Hop tìm Elite (" .. tostring(eliteCount) .. "/30)"
                     return { "hop" }
@@ -16413,8 +16447,8 @@ function sigmahub()
                     curPhase = Lighting:GetAttribute("MoonPhase")
                 end)
                 local clockStr = string.format("%.1f", tonumber(Lighting.ClockTime) or 0)
-                if typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop() then
-                    local moonLabel = "Moon " .. tostring(curPhase or "?") .. "/5 | Clock " .. clockStr
+                local moonLabel = "Moon " .. tostring(curPhase or "?") .. "/5 | Clock " .. clockStr
+                if typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop(false, "Finding Full Moon Server (" .. moonLabel .. ")") then
                     SetTask("MainTask", "Soul Guitar | Full Moon | Hopping (" .. moonLabel .. ")")
                     return { "HopFullMoon", moonLabel }
                 else
@@ -16613,7 +16647,7 @@ function sigmahub()
                     return
                 end
 
-                if typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop() then
+                if typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop(false, "Soul Guitar - No Darkbeard or Fist of Darkness in Sea 2") then
                     SetTask("MainTask", "Soul Guitar | Darkbeard | No Material/Boss, Hopping Server")
                     alert("Soul Guitar", "No Darkbeard or Fist of Darkness in Sea 2! Hopping server...")
                     Hop("Soul Guitar - No Darkbeard or Fist of Darkness in Sea 2")
@@ -16710,9 +16744,17 @@ function sigmahub()
                 soulGuitarTimer = soulGuitarTimer + 1
                 lastSoulGuitarTick = os.time()
             end
-            if soulGuitarTimer > 60 then
+            if soulGuitarTimer > 90 then
                 soulGuitarTimer = 0
-                if typeof(IsGodhumanAndMaxLevelReady) == "function" and IsGodhumanAndMaxLevelReady() then
+                local curSgSet = getgenv().SettingFarm or farmSettings
+                local sgHopSet = (curSgSet and curSgSet["Setting Hop"]) or {}
+                local allowSgTimeoutHop = (sgHopSet["Hop Find Boss"] ~= false) and (sgHopSet["Soul Guitar Hop"] ~= false)
+                if allowSgTimeoutHop
+                    and typeof(IsGodhumanAndMaxLevelReady) == "function"
+                    and IsGodhumanAndMaxLevelReady()
+                    and typeof(getgenv().__KaitunCanSafeHop) == "function"
+                    and getgenv().__KaitunCanSafeHop(false, "Soul Guitar Timeout")
+                then
                     Hop("Soul Guitar Timeout")
                 end
                 return
@@ -17066,7 +17108,7 @@ function sigmahub()
                 return
             end
             if Config and Config.Items and Config.Items.CursedDualKatana ~= false then
-                local canHop = typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop()
+                local canHop = typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop(false, "Tushita Boss - Find rip_indra True Form")
                 if canHop then
                     ScriptStorage.CdkPipelineNote = "Tushita: Chưa mở cửa - Đang Hop tìm rip_indra True Form"
                     return 4
@@ -17093,7 +17135,7 @@ function sigmahub()
                 return
             end
             if Config and Config.Items and Config.Items.CursedDualKatana ~= false then
-                local canHop = typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop()
+                local canHop = typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop(false, "Tushita Boss - Find Longma")
                 if canHop then
                     ScriptStorage.CdkPipelineNote = "Tushita: Đã mở cửa - Đang Hop tìm Boss Longma"
                     return 3
@@ -17596,7 +17638,7 @@ function sigmahub()
                     and currentSettings["Setting Hop"]
                     and currentSettings["Setting Hop"]["Hop Find Boss"]
                 if canHopBoss then
-                    if typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop() then
+                    if typeof(getgenv().__KaitunCanSafeHop) == "function" and getgenv().__KaitunCanSafeHop(false, "CDK Boss - Find Cake Queen") then
                         ScriptStorage.CdkPipelineNote = "CDK Good 3: Đang Hop tìm Boss Cake Queen"
                         SetTask("SubTask", "CDK Good 3 | Hopping Server | Finding Cake Queen")
                         return { "hop", "CDK Boss - Find Cake Queen", "CDK Good 3: Đang Hop tìm Boss Cake Queen", "CDK Good 3 | Hopping Server | Finding Cake Queen" }
@@ -20128,17 +20170,8 @@ function sigmahub()
                         end
                     end)
                     SetTask("SubTask", "Cảnh báo mạng | Ping cao (" .. math.floor(currentPing) .. "ms) - Tạm dừng tránh Kick/Captcha")
-                    if hopHighPing and currentPing > PING_HOP_THRESHOLD then
-                        highPingCounter = highPingCounter + 2
-                        if highPingCounter >= MAX_DURATION_SECONDS then
-                            highPingCounter = 0
-                            if typeof(getgenv().__KaitunCanSafeHop) ~= "function" or getgenv().__KaitunCanSafeHop() then
-                                Hop("High Ping (" .. math.floor(currentPing) .. "ms)")
-                            end
-                        end
-                    else
-                        highPingCounter = math.max(0, highPingCounter - 1)
-                    end
+                    -- Chỉ tạm dừng tránh kick khi ping cao, không tự ý Hop server khi đang farm
+                    highPingCounter = 0
                 else
                     highPingCounter = 0
                     if wasPausedByPing then
@@ -20153,8 +20186,8 @@ function sigmahub()
         end
     end)
 
-    local HOP_MIN_COOLDOWN_SECONDS = 15
-    local MIN_SERVER_STAY_SECONDS = 10
+    local HOP_MIN_COOLDOWN_SECONDS = 45
+    local MIN_SERVER_STAY_SECONDS = 25
 
     local function GetLastHopTimestamp()
         local memTs = tonumber(getgenv().__lastHopAttempt) or 0
@@ -20190,7 +20223,138 @@ function sigmahub()
     end
     getgenv().__KaitunHopWaitRemaining = GetSafeHopRemainingSeconds
 
-    local function CanSafeHopNow(isAdminEmergency)
+    local function ShouldBlockHopWhileFarming(hopReason)
+        local reasonLower = string.lower(tostring(hopReason or ""))
+        if string.find(reasonLower, "nearby", 1, true)
+            or string.find(reasonLower, "idle", 1, true)
+            or string.find(reasonLower, "autohop", 1, true)
+            or string.find(reasonLower, "high ping", 1, true)
+        then
+            return true, "disabled non-quest hop"
+        end
+        local curSet = getgenv().SettingFarm or farmSettings
+        local hopSet = curSet and curSet["Setting Hop"]
+        if hopSet and hopSet["Hop Find Boss"] == false then
+            return true, "Hop Find Boss disabled"
+        end
+        if typeof(IsInActiveRaid) == "function" and IsInActiveRaid() then
+            return true, "in active raid"
+        end
+        if typeof(IsPirateRaidActiveForCdk) == "function" and IsPirateRaidActiveForCdk() then
+            return true, "pirate raid active"
+        end
+        local wsMap = workspace and workspace:FindFirstChild("Map")
+        if wsMap and (wsMap:FindFirstChild("HellDimension") or wsMap:FindFirstChild("HeavenlyDimension")) then
+            return true, "in CDK dimension"
+        end
+        if typeof(CheckLegendaryItems) == "function" and CheckLegendaryItems() then
+            return true, "holding legendary item"
+        end
+        local bp = LocalPlayer and LocalPlayer:FindFirstChild("Backpack")
+        local ch = LocalPlayer and LocalPlayer.Character
+        local protectedTools = {
+            "God's Chalice", "Sweet Chalice", "Fist of Darkness", "Hallow Essence",
+            "Fire Essence", "Holy Torch", "Water Key", "Hidden Key",
+            "Library Key", "Red Key", "Flower 1", "Flower 2", "Flower 3",
+        }
+        for _, toolName in ipairs(protectedTools) do
+            if (ScriptStorage and ScriptStorage.Tools and ScriptStorage.Tools[toolName])
+                or (bp and bp:FindFirstChild(toolName))
+                or (ch and ch:FindFirstChild(toolName))
+            then
+                return true, "holding " .. toolName
+            end
+        end
+        local wsEnemies = Services and Services.Workspace and Services.Workspace:FindFirstChild("Enemies")
+        local rsFolder = Services and Services.ReplicatedStorage
+        local function IsAliveBossHere(bName)
+            if ScriptStorage and ScriptStorage._bossSkipUntil and (ScriptStorage._bossSkipUntil[bName] or 0) > os.time() then
+                return false
+            end
+            local inst = (wsEnemies and wsEnemies:FindFirstChild(bName))
+                or (rsFolder and rsFolder:FindFirstChild(bName))
+            return inst ~= nil
+                and inst:FindFirstChild("Humanoid") ~= nil
+                and inst:FindFirstChild("HumanoidRootPart") ~= nil
+                and inst.Humanoid.Health > 0
+                and (inst:GetAttribute("FailureCount") or 0) < 3
+        end
+        for _, rb in ipairs({ "rip_indra True Form", "rip_indra", "Dough King", "Cake Prince", "Soul Reaper", "Darkbeard", "Core" }) do
+            if IsAliveBossHere(rb) then
+                return true, "rare boss alive: " .. rb
+            end
+        end
+        if SeaIndex == 2 and typeof(HasSea2LiveSpecialBossOpportunity) == "function" and HasSea2LiveSpecialBossOpportunity() then
+            return true, "sea2 special boss alive"
+        end
+        local isMandatoryProgressionHop = string.find(reasonLower, "jeremy", 1, true) ~= nil
+            or string.find(reasonLower, "don swan", 1, true) ~= nil
+            or string.find(reasonLower, "tide keeper", 1, true) ~= nil
+        local readyForPostGame = (typeof(IsGodhumanAndMaxLevelReady) == "function" and IsGodhumanAndMaxLevelReady())
+        if not readyForPostGame and not isMandatoryProgressionHop then
+            return true, "still leveling / unlocking Godhuman"
+        end
+        if typeof(GetMissingGodhumanMaterial) == "function" and not (typeof(HasOwnedGodhuman) == "function" and HasOwnedGodhuman()) then
+            local missMat, missData = GetMissingGodhumanMaterial()
+            if missMat and missData and missData[2] == SeaIndex and not isMandatoryProgressionHop then
+                return true, "farming Godhuman material: " .. tostring(missMat)
+            end
+        end
+        if SeaIndex == 3 and ScriptStorage and ScriptStorage.NeedSoulReaperForCDK and not string.find(reasonLower, "cake queen", 1, true) then
+            local boneCount = (ScriptStorage.Backpack and ScriptStorage.Backpack.Bones and ScriptStorage.Backpack.Bones.Count) or 0
+            if boneCount < 500 then
+                return true, "farming Bones for Soul Reaper"
+            end
+        end
+        if typeof(GetCurrentClaimQuest) == "function" then
+            local activeMob = GetCurrentClaimQuest()
+            if activeMob and activeMob ~= "" and activeMob ~= "__QUEST_VISIBLE__" then
+                local lowMob = string.lower(tostring(activeMob))
+                local isQuestBoss = string.find(lowMob, "jeremy", 1, true)
+                    or string.find(lowMob, "deandre", 1, true)
+                    or string.find(lowMob, "urban", 1, true)
+                    or string.find(lowMob, "diablo", 1, true)
+                    or string.find(lowMob, "stone", 1, true)
+                    or string.find(lowMob, "empress", 1, true)
+                    or string.find(lowMob, "hydra", 1, true)
+                    or string.find(lowMob, "kilo", 1, true)
+                    or string.find(lowMob, "elephant", 1, true)
+                    or string.find(lowMob, "beautiful pirate", 1, true)
+                local isMaterialOrBoneMob = string.find(lowMob, "demonic soul", 1, true)
+                    or string.find(lowMob, "mummy", 1, true)
+                    or string.find(lowMob, "cocoa", 1, true)
+                    or string.find(lowMob, "chocolate", 1, true)
+                    or string.find(lowMob, "magma", 1, true)
+                    or string.find(lowMob, "sea soldier", 1, true)
+                    or string.find(lowMob, "water fighter", 1, true)
+                    or string.find(lowMob, "fishman", 1, true)
+                    or string.find(lowMob, "dragon crew", 1, true)
+                    or string.find(lowMob, "ship ", 1, true)
+                    or string.find(lowMob, "swan pirate", 1, true)
+                local curLvl = (ScriptStorage and ScriptStorage.PlayerData and ScriptStorage.PlayerData.Level) or 0
+                if not isQuestBoss and (curLvl < (MaxLevel or 2800) or isMaterialOrBoneMob) then
+                    return true, "active farming quest: " .. tostring(activeMob)
+                end
+            end
+        end
+        local isAllowedQuestBossHop = isMandatoryProgressionHop
+            or string.find(reasonLower, "rainbow haki", 1, true) ~= nil
+            or string.find(reasonLower, "ice admiral", 1, true) ~= nil
+            or string.find(reasonLower, "saber", 1, true) ~= nil
+            or string.find(reasonLower, "elite", 1, true) ~= nil
+            or string.find(reasonLower, "longma", 1, true) ~= nil
+            or string.find(reasonLower, "rip_indra", 1, true) ~= nil
+            or string.find(reasonLower, "cake queen", 1, true) ~= nil
+            or string.find(reasonLower, "soul guitar", 1, true) ~= nil
+            or string.find(reasonLower, "full moon", 1, true) ~= nil
+            or string.find(reasonLower, "darkbeard", 1, true) ~= nil
+        if not isAllowedQuestBossHop then
+            return true, "not a material/boss quest hop"
+        end
+        return false, nil
+    end
+
+    local function CanSafeHopNow(isAdminEmergency, hopReason)
         if getgenv().__KaitunHopInProgress or getgenv().__KaitunExiting then
             return false
         end
@@ -20199,6 +20363,12 @@ function sigmahub()
         end
         if isAdminEmergency then
             return true
+        end
+        if hopReason ~= nil and hopReason ~= "" then
+            local blocked = ShouldBlockHopWhileFarming(hopReason)
+            if blocked then
+                return false
+            end
         end
         if GetSafeHopRemainingSeconds() > 0 then
             return false
@@ -20231,6 +20401,13 @@ function sigmahub()
         local isAdminEmergency = reason and string.find(tostring(reason), "Admin", 1, true) ~= nil
         if getgenv().__KaitunHopInProgress or getgenv().__KaitunExiting then
             return
+        end
+        if not isAdminEmergency then
+            local blocked, blockReason = ShouldBlockHopWhileFarming(reason)
+            if blocked then
+                DebugLog("[Hop] Bỏ qua Hop khi đang farm:", tostring(reason), "->", tostring(blockReason))
+                return
+            end
         end
         if type(GetCurrentNetworkPing) == "function" and GetCurrentNetworkPing() > 650 then
             DebugLog("[Hop] Mạng đang ping cao (>650ms), hủy Hop để tránh mất kết nối / Captcha")
@@ -20542,7 +20719,7 @@ function sigmahub()
         end
 
         if IsCurrentSession() and not getgenv().__KaitunExiting then
-            SaveLastHopTimestamp(os.time() - HOP_MIN_COOLDOWN_SECONDS + 15)
+            SaveLastHopTimestamp(os.time() - HOP_MIN_COOLDOWN_SECONDS + 30)
             SetTask("MainTask", "Server Hopping | Chờ thử lại chuyển server...")
         end
 
@@ -20721,35 +20898,8 @@ function sigmahub()
     SetText("MainTextLabel", "Loaded In " .. tick() - StartTick .. "ms!")
     QueueList = {}
     function NearbyHopHandler()
-        if not Config.Configuration.HopWhenNearbyPlayer then
-            return
-        end
-        if NearbyHopHandlerDebounce and os.time() - NearbyHopHandlerDebounce < 10 then
-            return
-        end
-        NearbyHopHandlerDebounce = os.time()
-        for _, otherPlayer in playersService:GetPlayers() do
-            if otherPlayer and otherPlayer ~= LocalPlayer then
-                local otherPos = otherPlayer.Character
-                    and otherPlayer.Character:FindFirstChild("HumanoidRootPart")
-                    and otherPlayer.Character.HumanoidRootPart.Position
-                if otherPos then
-                    local queuedSince = QueueList[otherPlayer.Name]
-                    if not queuedSince then
-                        QueueList[otherPlayer.Name] = os.time()
-                    else
-                        if os.time() - queuedSince > 30 then
-                            if CaculateDistance(otherPos) < 100 then
-                                Hop("nearby plr")
-                                task.wait(5)
-                            else
-                                QueueList[otherPlayer.Name] = nil
-                            end
-                        end
-                    end
-                end
-            end
-        end
+        -- Không Hop chỉ vì có người chơi ở gần khi đang farm
+        return
     end
     local lastDataRefresh = 0
     local lastFileWrite = 0
@@ -20877,26 +21027,8 @@ function sigmahub()
             return false
         end
 
-        if not Config.Configuration.AutoHop then
-            return
-        end
-        local targetDelay = tonumber(Config.Configuration.AutoHopDelay) or (45 * 60)
-        local hopDeadline = os.time() + targetDelay
-        while os.time() < hopDeadline do
-            if not IsCurrentSession() then
-                return
-            end
-            task.wait(15)
-        end
-        while IsCurrentSession() do
-            if IsSessionActive() and Config.Configuration.AutoHop then
-                if not IsBusyForAutoHop() and (typeof(getgenv().__KaitunCanSafeHop) ~= "function" or getgenv().__KaitunCanSafeHop()) then
-                    Hop("Autohop (45m refresh)")
-                    task.wait(20)
-                end
-            end
-            task.wait(10)
-        end
+        -- Không tự động AutoHop theo thời gian khi đang farm
+        return
     end)
     -- Farm Hallow Essence (đổi Bones) để triệu hồi Soul Reaper - chạy độc lập,
     -- tôn trọng BonesCooldown để tránh spam CommF_ gây kick Error 267
@@ -20941,7 +21073,8 @@ function sigmahub()
         if not getgenv().AutoKaitun or not IsCurrentSession() then
             break
         end
-        if Config.Configuration.HopWhenIdle and LastIdling and os.time() - LastIdling > 480.0 then
+        -- Không Hop khi Idle timeout để tránh ngắt quãng lúc farm
+        if false and Config.Configuration.HopWhenIdle and LastIdling and os.time() - LastIdling > 480.0 then
             Hop("Idle timeout")
         end
         if not AnimationDelay or os.time() - AnimationDelay > 60 then
