@@ -1,5 +1,5 @@
 --[[
-  NatAov Kaitun - Build Note: REV-2026-12-08-CDK-V3
+  NatAov Kaitun - Build Note: KARATE
   Lich su sua:
   - [REV-CDK-V1] Bat CursedDualKatana vao TasksOrder; fix loi nil Mastery khi kiem tra Yama/Tushita; them tu cay Mastery Yama/Tushita len 350; fix return false chan toan bo trial CDK; fix Good 1/2/3, Evil 1/2/3, DoDimension va them danh Boss Cursed Skeleton.
   - [REV-CDK-V2] Gan nhan REV: CDK-V2 len UI; chong LevelFarm ghi de mat trang thai thieu Yama/Tushita/CDK tren Sub Farm Status; bo sung check getInventory cho Yama/Tushita/CDK; cho Tushita tu dong hop tim rip_indra True Form (chua mo cua) hoac Boss Longma (da mo cua) kem bao ro dang thieu gi.
@@ -10482,6 +10482,29 @@ function sigmahub()
         end
         local alreadyOwned = CanPurchase[meleeName] == true
 
+        local function CanLeaveSea3ForSharkman()
+            if SeaIndex ~= 3 then
+                return false
+            end
+            if typeof(IsInActiveRaid) == "function" and IsInActiveRaid() then
+                return false
+            end
+            if typeof(IsPirateRaidActiveForCdk) == "function" and IsPirateRaidActiveForCdk() then
+                return false
+            end
+            local bp = LocalPlayer and LocalPlayer:FindFirstChild("Backpack")
+            local ch = LocalPlayer and LocalPlayer.Character
+            local function hasRareDrop(name)
+                return (ScriptStorage.Tools and ScriptStorage.Tools[name] ~= nil)
+                    or (bp and bp:FindFirstChild(name) ~= nil)
+                    or (ch and ch:FindFirstChild(name) ~= nil)
+            end
+            if hasRareDrop("God's Chalice") or hasRareDrop("Sweet Chalice") or hasRareDrop("Hallow Essence") or hasRareDrop("Fire Essence") then
+                return false
+            end
+            return true
+        end
+
         -- Nếu server báo đã mở khóa võ này -> trang bị hoặc tới NPC mua để đọc mastery
         if alreadyOwned then
             ScriptStorage._meleeBuyCooldown = ScriptStorage._meleeBuyCooldown or {}
@@ -10506,9 +10529,19 @@ function sigmahub()
                     ReconcileMeleeCache()
                 end
                 if not GetMeleeTool(meleeName) then
-                    Data.Buy()
-                    task.wait(0.45)
-                    ReconcileMeleeCache()
+                    if meleeName == "Sharkman Karate" and SeaIndex == 2 then
+                        FlyToMeleeNpc("Sharkman Teacher", "Melee | Đi tới NPC Sharkman Teacher nhận Sharkman Karate")
+                        pcall(function()
+                            Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuySharkmanKarate", true)
+                            Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuySharkmanKarate")
+                        end)
+                        task.wait(0.45)
+                        ReconcileMeleeCache()
+                    else
+                        Data.Buy()
+                        task.wait(0.45)
+                        ReconcileMeleeCache()
+                    end
                 end
                 local toolNow = GetMeleeTool(meleeName)
                 if not toolNow then
@@ -10531,10 +10564,22 @@ function sigmahub()
                             task.wait(0.45)
                             ReconcileMeleeCache()
                             toolNow = GetMeleeTool(meleeName)
+                            if not toolNow and CanLeaveSea3ForSharkman() and (ScriptStorage.Melees["Fishman Karate"] or 0) >= 400 then
+                                if (os.time() - (LastTravel or 0) > 15) then
+                                    LastTravel = os.time()
+                                    SetTask("MainTask", "Melee | Về Sea 2 gặp Sharkman Teacher lấy Sharkman Karate")
+                                    alert("Sea Travel", "Về Sea 2 gặp Sharkman Teacher nhận Sharkman Karate!")
+                                    pcall(function()
+                                        Remotes.CommF_:InvokeServer("TravelDressrosa")
+                                    end)
+                                end
+                                return
+                            end
                         end
                         if not toolNow then
                             ScriptStorage._meleeBuyCooldown[meleeName] = os.time() + 15
                             ScriptStorage._meleeStatusNote = "Melee | Đợi nhận " .. meleeName .. " (thử lại sau 15s)"
+                            SetTask("SubTask", ScriptStorage._meleeStatusNote)
                             return
                         end
                     end
@@ -10679,15 +10724,14 @@ function sigmahub()
                         local hasWaterKeyNow = (ScriptStorage.Tools and ScriptStorage.Tools["Water Key"] ~= nil)
                             or (typeof(CheckItem) == "function" and CheckItem("Water Key"))
                         if
-                            SeaIndex == 3
-                            and not hasWaterKeyNow
+                            CanLeaveSea3ForSharkman()
                             and (ScriptStorage.Melees["Fishman Karate"] or 0) >= 400
-                            and not (typeof(IsInActiveRaid) == "function" and IsInActiveRaid())
                             and not (typeof(IsFarmingMaterialOrItemInSea) == "function" and IsFarmingMaterialOrItemInSea(3))
                         then
                             if (os.time() - (LastTravel or 0) > 15) then
                                 LastTravel = os.time()
                                 SetTask("MainTask", "Melee | Về Sea 2 săn Tide Keeper lấy Water Key (Sharkman Karate)")
+                                alert("Sea Travel", "Về Sea 2 tìm Water Key / Sharkman Teacher để mua Sharkman Karate!")
                                 pcall(function()
                                     Remotes.CommF_:InvokeServer("TravelDressrosa")
                                 end)
@@ -10708,7 +10752,7 @@ function sigmahub()
                     ScriptStorage._meleeStatusNote = "Melee | Thiếu điều kiện " .. meleeName .. " - tiếp tục farm"
                     SetTask("SubTask", ScriptStorage._meleeStatusNote)
                     return
-                elseif okProbe and probeRes ~= nil then
+                elseif okProbe and (probeRes == 1 or probeRes == 2) then
                     if meleeName == "Sharkman Karate" then
                         hasSharkmanKaratePrereq = false
                     end
@@ -10720,6 +10764,37 @@ function sigmahub()
                     Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuySharkmanKarate", true)
                     Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuySharkmanKarate")
                 end)
+                task.wait(0.35)
+                ReconcileMeleeCache()
+                if not GetMeleeTool(meleeName) and SeaIndex == 2 then
+                    if FlyToMeleeNpc("Sharkman Teacher", "Melee | Đi tới NPC Sharkman Teacher mua Sharkman Karate") then
+                        local okNpcCheck, resNpcCheck = pcall(function()
+                            return Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuySharkmanKarate", true)
+                        end)
+                        task.wait(0.15)
+                        local okNpcBuy, resNpcBuy = pcall(function()
+                            return Services.ReplicatedStorage.Remotes.CommF_:InvokeServer("BuySharkmanKarate")
+                        end)
+                        task.wait(0.35)
+                        ReconcileMeleeCache()
+                        if not GetMeleeTool(meleeName) then
+                            if (okNpcCheck and typeof(resNpcCheck) == "string") or (okNpcBuy and typeof(resNpcBuy) == "string") or resNpcCheck == 0 then
+                                hasSharkmanKaratePrereq = true
+                            end
+                        end
+                    end
+                elseif not GetMeleeTool(meleeName) and CanLeaveSea3ForSharkman() and (ScriptStorage.Melees["Fishman Karate"] or 0) >= 400 then
+                    hasSharkmanKaratePrereq = true
+                    if (os.time() - (LastTravel or 0) > 15) then
+                        LastTravel = os.time()
+                        SetTask("MainTask", "Melee | Về Sea 2 gặp Sharkman Teacher / săn Tide Keeper lấy Sharkman Karate")
+                        alert("Sea Travel", "Không mua được từ xa ở Sea 3 -> Đang về Sea 2 gặp Sharkman Teacher!")
+                        pcall(function()
+                            Remotes.CommF_:InvokeServer("TravelDressrosa")
+                        end)
+                    end
+                    return
+                end
             else
                 if meleeName ~= "Dragon Claw" then
                     pcall(function()
