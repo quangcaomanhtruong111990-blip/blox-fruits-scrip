@@ -1,5 +1,5 @@
 --[[
-  NatAov Kaitun - Build Note: KARATE
+  NatAov Kaitun - Build Note: REV-2026-12-08-CDK-V3
   Lich su sua:
   - [REV-CDK-V1] Bat CursedDualKatana vao TasksOrder; fix loi nil Mastery khi kiem tra Yama/Tushita; them tu cay Mastery Yama/Tushita len 350; fix return false chan toan bo trial CDK; fix Good 1/2/3, Evil 1/2/3, DoDimension va them danh Boss Cursed Skeleton.
   - [REV-CDK-V2] Gan nhan REV: CDK-V2 len UI; chong LevelFarm ghi de mat trang thai thieu Yama/Tushita/CDK tren Sub Farm Status; bo sung check getInventory cho Yama/Tushita/CDK; cho Tushita tu dong hop tim rip_indra True Form (chua mo cua) hoac Boss Longma (da mo cua) kem bao ro dang thieu gi.
@@ -194,6 +194,86 @@ pcall(function()
     end
     forceToggleOn()
     task.delay(0.8, forceToggleOn)
+
+    getgenv().__NatAovUltraFpsBoost = (getgenv().__NatAovUltraFpsBoost ~= false)
+    getgenv().__NatAovDisable3DRender = (getgenv().__NatAovDisable3DRender == true)
+    getgenv().__NatAovLock30Fps = (getgenv().__NatAovLock30Fps == true)
+
+    pcall(function()
+        Tabs.Kaitun:CreateSection({ Text = "Tối Ưu Giảm Lag (Siêu Nhẹ)", Icon = "rbxassetid://0" })
+        Tabs.Kaitun:CreateToggle({
+            Title       = "Giảm Hiệu Ứng Tối Đa",
+            Description = "Tắt skill VFX, hạt, bóng đổ, sương mù, texture map cho siêu nhẹ",
+            Default     = getgenv().__NatAovUltraFpsBoost,
+            SaveId      = "ultra_low_gfx",
+            Callback    = function(Value)
+                local enabled = (Value == true)
+                getgenv().__NatAovUltraFpsBoost = enabled
+                if type(getgenv().SettingFarm) == "table" then
+                    getgenv().SettingFarm["FPS Boost"] = enabled
+                end
+                if Config and Config.Configuration then
+                    Config.Configuration.FpsBoost = enabled
+                end
+                if typeof(getgenv().NatAov_ApplyUltraFpsBoost) == "function" then
+                    task.spawn(getgenv().NatAov_ApplyUltraFpsBoost, enabled)
+                end
+            end
+        })
+        Tabs.Kaitun:CreateToggle({
+            Title       = "Tắt Render 3D (Màn Hình Đen)",
+            Description = "Giảm GPU gần như về 0% khi treo farm (vẫn thấy UI)",
+            Default     = getgenv().__NatAovDisable3DRender,
+            SaveId      = "disable_3d_render",
+            Callback    = function(Value)
+                local off3d = (Value == true)
+                getgenv().__NatAovDisable3DRender = off3d
+                if type(getgenv().SettingFarm) == "table" then
+                    getgenv().SettingFarm["Black Screen"] = off3d
+                end
+                if Config and Config.Configuration then
+                    Config.Configuration.blackscreen = off3d
+                end
+                if typeof(getgenv().NatAov_Set3DRendering) == "function" then
+                    getgenv().NatAov_Set3DRendering(not off3d)
+                else
+                    pcall(function()
+                        local rs = game:GetService("RunService")
+                        if typeof(rs.Set3dRenderingEnabled) == "function" then
+                            rs:Set3dRenderingEnabled(not off3d)
+                        end
+                    end)
+                end
+            end
+        })
+        Tabs.Kaitun:CreateToggle({
+            Title       = "Khóa 30 FPS (Đỡ Nóng / Đỡ Lag)",
+            Description = "Giới hạn 30 FPS giúp CPU/GPU mát và ổn định hơn",
+            Default     = getgenv().__NatAovLock30Fps,
+            SaveId      = "lock_30_fps",
+            Callback    = function(Value)
+                local lock30 = (Value == true)
+                getgenv().__NatAovLock30Fps = lock30
+                if type(getgenv().SettingFarm) == "table" then
+                    getgenv().SettingFarm["Lock Fps"] = getgenv().SettingFarm["Lock Fps"] or {}
+                    getgenv().SettingFarm["Lock Fps"]["Enabled"] = lock30
+                    getgenv().SettingFarm["Lock Fps"]["FPS"] = lock30 and 30 or 60
+                end
+                if typeof(getgenv().NatAov_SetFpsCap) == "function" then
+                    getgenv().NatAov_SetFpsCap(lock30 and 30 or 60)
+                else
+                    pcall(function()
+                        local cap = lock30 and 30 or 60
+                        if typeof(setfpscap) == "function" then
+                            setfpscap(cap)
+                        elseif typeof(set_fps_cap) == "function" then
+                            set_fps_cap(cap)
+                        end
+                    end)
+                end
+            end
+        })
+    end)
 
     local function FindHubUiObjects()
         local newGuis = {}
@@ -647,30 +727,44 @@ function sigmahub()
     end
     getgenv().__KaitunHopInProgress = false
     local farmSettings = getgenv().SettingFarm or {}
+    local function ApplyFpsCapValue(fpsNum)
+        pcall(function()
+            local fpsVal = tonumber(fpsNum) or 60
+            fpsVal = math.max(15, fpsVal)
+            if typeof(setfpscap) == "function" then
+                setfpscap(fpsVal)
+            elseif typeof(set_fps_cap) == "function" then
+                set_fps_cap(fpsVal)
+            end
+        end)
+    end
+    getgenv().NatAov_SetFpsCap = ApplyFpsCapValue
+
     local function ApplyLowFpsCap()
         pcall(function()
             local curSettings = getgenv().SettingFarm or farmSettings
             local lockFpsConfig = curSettings and curSettings["Lock Fps"]
-            if lockFpsConfig and lockFpsConfig["Enabled"] == true then
-                local fpsVal = tonumber(lockFpsConfig["FPS"]) or 60
-                fpsVal = math.max(30, fpsVal)
-                if typeof(setfpscap) == "function" then
-                    setfpscap(fpsVal)
-                elseif typeof(set_fps_cap) == "function" then
-                    set_fps_cap(fpsVal)
-                end
+            if getgenv().__NatAovLock30Fps then
+                ApplyFpsCapValue(30)
+            elseif lockFpsConfig and lockFpsConfig["Enabled"] == true then
+                ApplyFpsCapValue(tonumber(lockFpsConfig["FPS"]) or 60)
             end
         end)
     end
     ApplyLowFpsCap()
 
+    local function Apply3DRendering(enabled)
+        pcall(function()
+            local runService = game:GetService("RunService")
+            if typeof(runService.Set3dRenderingEnabled) == "function" then
+                runService:Set3dRenderingEnabled(enabled == true)
+            end
+        end)
+    end
+    getgenv().NatAov_Set3DRendering = Apply3DRendering
+
     -- Màn hình đen / màn hình trắng tiết kiệm GPU (tắt render 3D khi bật)
-    pcall(function()
-        local runService = game:GetService("RunService")
-        if typeof(runService.Set3dRenderingEnabled) == "function" then
-            runService:Set3dRenderingEnabled(not (farmSettings["Black Screen"] or farmSettings["White Screen"]))
-        end
-    end)
+    Apply3DRendering(not (farmSettings["Black Screen"] or farmSettings["White Screen"] or getgenv().__NatAovDisable3DRender == true))
 
     -- Tự động chat (Auto Chat)
     task.spawn(function()
@@ -1258,7 +1352,57 @@ function sigmahub()
         end
     end)
 
-    if Config.Configuration.FpsBoost or farmSettings["FPS Boost"] then
+    local function SetClientEffectRemotesEnabled(enabled)
+        pcall(function()
+            if typeof(getconnections) ~= "function" then
+                return
+            end
+            local rs = game:GetService("ReplicatedStorage")
+            local effFolder = rs and rs:FindFirstChild("Effect")
+            local remotesFolder = rs and rs:FindFirstChild("Remotes")
+            local fxRemote = remotesFolder and remotesFolder:FindFirstChild("FX")
+            if fxRemote then
+                for _, conn in ipairs(getconnections(fxRemote.OnClientEvent)) do
+                    pcall(function()
+                        if enabled then
+                            if conn.Enable then conn:Enable() end
+                        else
+                            if conn.Disable then conn:Disable() end
+                        end
+                    end)
+                end
+            end
+            local bindable = effFolder and effFolder:FindFirstChild("Bindable")
+            if bindable and bindable:IsA("BindableEvent") then
+                for _, conn in ipairs(getconnections(bindable.Event)) do
+                    pcall(function()
+                        if enabled then
+                            if conn.Enable then conn:Enable() end
+                        else
+                            if conn.Disable then conn:Disable() end
+                        end
+                    end)
+                end
+            end
+        end)
+    end
+
+    local function ApplyUltraLowFpsBoost(enableBoost)
+        if not enableBoost then
+            SetClientEffectRemotesEnabled(true)
+            if ScriptStorage and ScriptStorage.Connections then
+                if ScriptStorage.Connections.FpsBoostAdded then
+                    pcall(function() ScriptStorage.Connections.FpsBoostAdded:Disconnect() end)
+                    ScriptStorage.Connections.FpsBoostAdded = nil
+                end
+                if ScriptStorage.Connections.FpsLightingAdded then
+                    pcall(function() ScriptStorage.Connections.FpsLightingAdded:Disconnect() end)
+                    ScriptStorage.Connections.FpsLightingAdded = nil
+                end
+            end
+            return
+        end
+
         task.spawn(function()
             pcall(function()
                 local rs = settings and settings()
@@ -1266,26 +1410,68 @@ function sigmahub()
                     pcall(function() rs.Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
                     pcall(function() rs.Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01 end)
                 end
+                local ugs = UserSettings and UserSettings():FindFirstChild("UserGameSettings")
+                    or (UserSettings and UserSettings():GetService("UserGameSettings"))
+                if ugs then
+                    pcall(function() ugs.SavedQualityLevel = Enum.SavedQualitySetting.QualityLevel1 end)
+                end
+            end)
+            pcall(function()
+                local ms = game:GetService("MaterialService")
+                if ms then
+                    pcall(function() ms.Use2022Materials = false end)
+                end
+            end)
+            pcall(function()
+                local ss = game:GetService("SoundService")
+                if ss then
+                    pcall(function() ss.AmbientReverb = Enum.ReverbType.NoReverb end)
+                    for _, d in ipairs(ss:GetDescendants()) do
+                        if d:IsA("SoundEffect") then
+                            pcall(function() d.Enabled = false end)
+                        end
+                    end
+                end
             end)
             pcall(function()
                 local lighting = game:GetService("Lighting")
                 lighting.GlobalShadows = false
                 lighting.FogEnd = 9e9
+                lighting.FogStart = 9e9
                 pcall(function() lighting.EnvironmentDiffuseScale = 0 end)
                 pcall(function() lighting.EnvironmentSpecularScale = 0 end)
                 pcall(function() lighting.ShadowSoftness = 0 end)
-                for _, child in ipairs(lighting:GetChildren()) do
-                    if child:IsA("PostEffect") or child:IsA("Atmosphere") or child:IsA("Clouds") then
-                        pcall(function()
-                            if child:IsA("PostEffect") then
-                                child.Enabled = false
-                            elseif child:IsA("Clouds") then
-                                child.Enabled = false
-                            else
-                                child.Density = 0
-                            end
-                        end)
+                pcall(function()
+                    if typeof(sethiddenproperty) == "function" then
+                        sethiddenproperty(lighting, "Technology", Enum.Technology.Compatibility)
                     end
+                end)
+                local function StripLightingChild(child)
+                    if not child or not child.Parent then return end
+                    if child:IsA("PostEffect") or child:IsA("Clouds") then
+                        pcall(function() child.Enabled = false end)
+                    elseif child:IsA("Atmosphere") then
+                        pcall(function()
+                            child.Density = 0
+                            child.Haze = 0
+                            child.Glare = 0
+                            child.Offset = 0
+                        end)
+                    elseif child:IsA("Sky") then
+                        pcall(function() child.StarCount = 0 end)
+                    end
+                end
+                for _, child in ipairs(lighting:GetChildren()) do
+                    StripLightingChild(child)
+                end
+                if ScriptStorage and ScriptStorage.Connections then
+                    if ScriptStorage.Connections.FpsLightingAdded then
+                        pcall(function() ScriptStorage.Connections.FpsLightingAdded:Disconnect() end)
+                    end
+                    ScriptStorage.Connections.FpsLightingAdded = lighting.ChildAdded:Connect(function(child)
+                        if getgenv().__NatAovUltraFpsBoost == false then return end
+                        task.defer(StripLightingChild, child)
+                    end)
                 end
             end)
             pcall(function()
@@ -1302,14 +1488,34 @@ function sigmahub()
                     end)
                 end
             end)
+
+            SetClientEffectRemotesEnabled(false)
+
             local wsNpcsFolder = workspace:FindFirstChild("NPCs")
+            local wsCloudPieces = workspace:FindFirstChild("CloudPieces")
+            local wsEffectsFolder = workspace:FindFirstChild("Effects")
+            local wsMapFolder = workspace:FindFirstChild("Map")
+
             local function StripVfxInstance(obj)
                 if not obj or not obj.Parent then
                     return
                 end
-                if wsNpcsFolder and obj:IsDescendantOf(wsNpcsFolder) then
+                wsNpcsFolder = wsNpcsFolder or workspace:FindFirstChild("NPCs")
+                wsCloudPieces = wsCloudPieces or workspace:FindFirstChild("CloudPieces")
+                wsEffectsFolder = wsEffectsFolder or workspace:FindFirstChild("Effects")
+                wsMapFolder = wsMapFolder or workspace:FindFirstChild("Map")
+
+                if (wsNpcsFolder and obj:IsDescendantOf(wsNpcsFolder))
+                    or (wsCloudPieces and obj:IsDescendantOf(wsCloudPieces))
+                then
                     return
                 end
+
+                local inEffects = wsEffectsFolder and obj:IsDescendantOf(wsEffectsFolder)
+                local inMap = wsMapFolder and obj:IsDescendantOf(wsMapFolder)
+                local myChar = LocalPlayer and LocalPlayer.Character
+                local inSelfChar = myChar and obj:IsDescendantOf(myChar)
+
                 if
                     obj:IsA("ParticleEmitter")
                     or obj:IsA("Trail")
@@ -1318,57 +1524,72 @@ function sigmahub()
                     or obj:IsA("Smoke")
                     or obj:IsA("Sparkles")
                     or obj:IsA("Light")
+                    or obj:IsA("Highlight")
                 then
                     obj.Enabled = false
-                elseif obj:IsA("Explosion") then
+                elseif obj:IsA("Explosion") or obj:IsA("SelectionBox") then
                     obj.Visible = false
                 elseif obj:IsA("Decal") or obj:IsA("Texture") then
-                    obj.Transparency = 1
-                elseif obj:IsA("BasePart") then
+                    if not inSelfChar then
+                        obj.Transparency = 1
+                    end
+                elseif obj:IsA("SurfaceAppearance") then
+                    if inEffects or inMap then
+                        pcall(function() obj:Destroy() end)
+                    end
+                elseif obj:IsA("SpecialMesh") then
+                    if inEffects or inMap then
+                        pcall(function() obj.TextureId = "" end)
+                    end
+                elseif obj:IsA("BasePart") and not obj:IsA("Terrain") then
                     obj.CastShadow = false
+                    obj.Reflectance = 0
+                    if inEffects then
+                        obj.Transparency = 1
+                        obj.Material = Enum.Material.SmoothPlastic
+                    elseif inMap or (not inSelfChar and not (obj.Parent and obj.Parent:FindFirstChildOfClass("Humanoid"))) then
+                        obj.Material = Enum.Material.SmoothPlastic
+                    end
                     if obj:IsA("MeshPart") then
                         pcall(function()
                             obj.RenderFidelity = Enum.RenderFidelity.Performance
+                            if inEffects or inMap then
+                                obj.TextureID = ""
+                            end
                         end)
                     end
                 end
             end
+
             if ScriptStorage and ScriptStorage.Connections then
                 if ScriptStorage.Connections.FpsBoostAdded then
                     pcall(function() ScriptStorage.Connections.FpsBoostAdded:Disconnect() end)
                 end
                 ScriptStorage.Connections.FpsBoostAdded = workspace.DescendantAdded:Connect(function(desc)
-                    local npcsDir = workspace:FindFirstChild("NPCs")
-                    if npcsDir and desc:IsDescendantOf(npcsDir) then
+                    if getgenv().__NatAovUltraFpsBoost == false then
                         return
                     end
-                    if
-                        desc:IsA("ParticleEmitter")
-                        or desc:IsA("Trail")
-                        or desc:IsA("Beam")
-                        or desc:IsA("Fire")
-                        or desc:IsA("Smoke")
-                        or desc:IsA("Sparkles")
-                        or desc:IsA("Light")
-                    then
-                        desc.Enabled = false
-                    elseif desc:IsA("Explosion") then
-                        desc.Visible = false
-                    end
+                    pcall(StripVfxInstance, desc)
                 end)
             end
+
             local count = 0
             for _, desc in ipairs(workspace:GetDescendants()) do
+                if not IsCurrentSession() or getgenv().__NatAovUltraFpsBoost == false then
+                    return
+                end
                 count = count + 1
                 pcall(StripVfxInstance, desc)
-                if count % 400 == 0 then
+                if count % 500 == 0 then
                     task.wait()
-                    if not IsCurrentSession() then
-                        return
-                    end
                 end
             end
         end)
+    end
+    getgenv().NatAov_ApplyUltraFpsBoost = ApplyUltraLowFpsBoost
+
+    if Config.Configuration.FpsBoost or farmSettings["FPS Boost"] or getgenv().__NatAovUltraFpsBoost then
+        ApplyUltraLowFpsBoost(true)
     end
     -- Đã gỡ toàn bộ UI riêng của Kaitun (Sigma Hub UI cũ).
     -- Trạng thái được đẩy thẳng vào paragraph của ProxyLib qua các hàm getgenv() bên dưới.
