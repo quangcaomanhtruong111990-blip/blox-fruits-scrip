@@ -3736,42 +3736,19 @@ function sigmahub()
     end
     local function OpenFruitTreasureInventoryUI()
         task.spawn(function()
+            task.wait(0.3)
             local PlayersSvc = game:GetService("Players")
             local lp = LocalPlayer or PlayersSvc.LocalPlayer
             if not lp then
                 return
             end
-            local pg = lp:FindFirstChild("PlayerGui") or lp:WaitForChild("PlayerGui", 8)
+            local pg = lp:FindFirstChild("PlayerGui") or lp:WaitForChild("PlayerGui", 10)
             if not pg then
                 return
             end
 
             local function TrimLower(s)
                 return tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
-            end
-
-            local function IsVisibleUi(obj)
-                if not obj or not obj.Parent then
-                    return false
-                end
-                if obj:IsA("GuiObject") then
-                    local sz = obj.AbsoluteSize
-                    if not obj.Visible or sz.X <= 1 or sz.Y <= 1 then
-                        return false
-                    end
-                end
-                local cur = obj.Parent
-                while cur do
-                    if cur:IsA("GuiObject") and not cur.Visible then
-                        return false
-                    elseif (cur:IsA("ScreenGui") or cur:IsA("BillboardGui") or cur:IsA("SurfaceGui")) and not cur.Enabled then
-                        return false
-                    elseif cur == pg or cur:IsA("PlayerGui") then
-                        break
-                    end
-                    cur = cur.Parent
-                end
-                return true
             end
 
             local function IsIgnoredHubGui(sg)
@@ -3783,6 +3760,55 @@ function sigmahub()
                     return true
                 end
                 return false
+            end
+
+            local function IsOnScreenUi(obj)
+                if not obj or not obj.Parent then
+                    return false
+                end
+                if obj:IsA("GuiObject") then
+                    if not obj.Visible then
+                        return false
+                    end
+                    local sz = obj.AbsoluteSize
+                    if not sz or sz.X < 4 or sz.Y < 4 then
+                        return false
+                    end
+                end
+                local cur = obj.Parent
+                while cur do
+                    if cur:IsA("GuiObject") then
+                        if not cur.Visible then
+                            return false
+                        end
+                        if cur:IsA("CanvasGroup") and (cur.GroupTransparency or 0) >= 0.98 then
+                            return false
+                        end
+                    elseif (cur:IsA("ScreenGui") or cur:IsA("BillboardGui") or cur:IsA("SurfaceGui")) and not cur.Enabled then
+                        return false
+                    elseif cur == pg or cur:IsA("PlayerGui") then
+                        break
+                    end
+                    local uiScale = cur:FindFirstChildOfClass("UIScale")
+                    if uiScale and (uiScale.Scale or 1) <= 0.05 then
+                        return false
+                    end
+                    cur = cur.Parent
+                end
+                if obj:IsA("GuiObject") then
+                    local cam = workspace.CurrentCamera
+                    local vp = cam and cam.ViewportSize
+                    if vp and vp.X > 0 and vp.Y > 0 then
+                        local pos = obj.AbsolutePosition
+                        local sz = obj.AbsoluteSize
+                        local cx = pos.X + sz.X * 0.5
+                        local cy = pos.Y + sz.Y * 0.5
+                        if cx < 0 or cy < 0 or cx > vp.X or cy > vp.Y then
+                            return false
+                        end
+                    end
+                end
+                return true
             end
 
             local function GetButtonLabels(btn)
@@ -3798,107 +3824,168 @@ function sigmahub()
                 return labels
             end
 
-            local function ClickUiButton(btn, useVimFallback)
-                if not btn or not btn:IsA("GuiButton") or not IsVisibleUi(btn) then
+            local function GetScreenClickPoint(btn)
+                local absPos = btn.AbsolutePosition
+                local absSize = btn.AbsoluteSize
+                if not absPos or not absSize or absSize.X <= 0 or absSize.Y <= 0 then
+                    return nil, nil
+                end
+                local sg = btn:FindFirstAncestorOfClass("ScreenGui")
+                local addInset = 0
+                if sg and not sg.IgnoreGuiInset then
+                    local okInset, guiInset = pcall(function()
+                        return game:GetService("GuiService"):GetGuiInset()
+                    end)
+                    addInset = (okInset and guiInset and guiInset.Y) or 0
+                end
+                return absPos.X + (absSize.X * 0.5), absPos.Y + (absSize.Y * 0.5) + addInset
+            end
+
+            local function FireSignalConns(sig)
+                local fired = false
+                if not sig then
                     return false
                 end
-                local fired = false
                 pcall(function()
                     if typeof(getconnections) == "function" then
-                        for _, sigName in ipairs({ "MouseButton1Click", "Activated", "MouseButton1Down", "MouseButton1Up", "TouchTap" }) do
-                            local sig = btn[sigName]
-                            if sig then
-                                local conns = getconnections(sig)
-                                if conns and #conns > 0 then
-                                    for _, conn in ipairs(conns) do
-                                        pcall(function()
-                                            if conn.Fire then
-                                                conn:Fire()
-                                            elseif conn.Function then
-                                                conn.Function()
-                                            end
-                                            fired = true
-                                        end)
+                        local conns = getconnections(sig)
+                        if conns and #conns > 0 then
+                            for _, conn in ipairs(conns) do
+                                pcall(function()
+                                    if conn.Fire then
+                                        conn:Fire()
+                                    elseif conn.Function then
+                                        conn.Function()
                                     end
-                                    if fired then
-                                        break
-                                    end
-                                end
+                                    fired = true
+                                end)
                             end
                         end
                     end
                 end)
                 if not fired and typeof(firesignal) == "function" then
-                    pcall(function()
-                        if btn.MouseButton1Click then
-                            firesignal(btn.MouseButton1Click)
-                            fired = true
-                        elseif btn.Activated then
-                            firesignal(btn.Activated)
-                            fired = true
-                        end
-                    end)
+                    local okFs = pcall(firesignal, sig)
+                    if okFs then
+                        fired = true
+                    end
                 end
-                if not fired or useVimFallback then
-                    pcall(function()
-                        local absPos = btn.AbsolutePosition
-                        local absSize = btn.AbsoluteSize
-                        if absSize and absSize.X > 0 and absSize.Y > 0 then
-                            local vim = game:GetService("VirtualInputManager")
-                            local sg = btn:FindFirstAncestorOfClass("ScreenGui")
-                            local addInset = 0
-                            if sg and not sg.IgnoreGuiInset then
-                                local okInset, guiInset = pcall(function()
-                                    return game:GetService("GuiService"):GetGuiInset()
-                                end)
-                                addInset = (okInset and guiInset and guiInset.Y) or 0
-                            end
-                            local cx = absPos.X + (absSize.X * 0.5)
-                            local cy = absPos.Y + (absSize.Y * 0.5) + addInset
-                            vim:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
-                            task.wait(0.03)
-                            vim:SendMouseButtonEvent(cx, cy, 0, false, game, 1)
-                            pcall(function()
-                                vim:SendTouchEvent(0, 0, cx, cy)
-                                task.wait(0.03)
-                                vim:SendTouchEvent(0, 2, cx, cy)
-                            end)
-                        end
-                    end)
-                end
-                return true
+                return fired
             end
 
-            local function FindVisibleButton(root, exactTexts, exactNames)
-                if not root then
-                    return nil
+            local function ClickButtonByMethod(btn, methodIdx)
+                if not btn or not btn:IsA("GuiButton") or not IsOnScreenUi(btn) then
+                    return false
                 end
+                if methodIdx == 1 then
+                    return FireSignalConns(btn.Activated)
+                elseif methodIdx == 2 then
+                    return FireSignalConns(btn.MouseButton1Click)
+                elseif methodIdx == 3 then
+                    local cx, cy = GetScreenClickPoint(btn)
+                    if not cx then
+                        return false
+                    end
+                    local okVim = pcall(function()
+                        local vim = game:GetService("VirtualInputManager")
+                        vim:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
+                        task.wait(0.04)
+                        vim:SendMouseButtonEvent(cx, cy, 0, false, game, 1)
+                    end)
+                    return okVim
+                elseif methodIdx == 4 then
+                    local cx, cy = GetScreenClickPoint(btn)
+                    if not cx then
+                        return false
+                    end
+                    local okTouch = pcall(function()
+                        local vim = game:GetService("VirtualInputManager")
+                        vim:SendTouchEvent(0, 0, cx, cy)
+                        task.wait(0.04)
+                        vim:SendTouchEvent(0, 2, cx, cy)
+                    end)
+                    return okTouch
+                elseif methodIdx == 5 then
+                    local a = FireSignalConns(btn.MouseButton1Down)
+                    task.wait(0.03)
+                    local b = FireSignalConns(btn.MouseButton1Up)
+                    local c = btn.TouchTap and FireSignalConns(btn.TouchTap) or false
+                    return a or b or c
+                end
+                return false
+            end
+
+            local function TryClickUntil(findBtnFn, checkDoneFn)
+                if checkDoneFn() then
+                    return true
+                end
+                for methodIdx = 1, 5 do
+                    local btn = findBtnFn()
+                    if not btn then
+                        return false
+                    end
+                    if ClickButtonByMethod(btn, methodIdx) then
+                        local deadline = os.clock() + 0.6
+                        while os.clock() < deadline do
+                            if checkDoneFn() then
+                                return true
+                            end
+                            task.wait(0.08)
+                        end
+                    end
+                end
+                return checkDoneFn()
+            end
+
+            local function FindOnScreenButton(roots, exactTexts, exactNames)
                 local textMatch, nameMatch = nil, nil
-                for _, d in ipairs(root:GetDescendants()) do
-                    if d:IsA("GuiButton") and IsVisibleUi(d) then
-                        local sg = d:FindFirstAncestorOfClass("ScreenGui")
-                        if not IsIgnoredHubGui(sg) then
-                            local labels = GetButtonLabels(d)
-                            for _, lbl in ipairs(labels) do
-                                for _, wanted in ipairs(exactTexts) do
-                                    if lbl == wanted then
-                                        textMatch = d
-                                        break
+                for _, root in ipairs(roots) do
+                    if root then
+                        for _, d in ipairs(root:GetDescendants()) do
+                            if d:IsA("GuiButton") and IsOnScreenUi(d) then
+                                local sg = d:FindFirstAncestorOfClass("ScreenGui")
+                                if not IsIgnoredHubGui(sg) then
+                                    local labels = GetButtonLabels(d)
+                                    for _, lbl in ipairs(labels) do
+                                        for _, wanted in ipairs(exactTexts) do
+                                            if lbl == wanted then
+                                                textMatch = d
+                                                break
+                                            end
+                                        end
+                                        if textMatch then
+                                            break
+                                        end
+                                    end
+                                    if textMatch then
+                                        return textMatch
+                                    end
+                                    if not nameMatch and exactNames then
+                                        local dn = TrimLower(d.Name)
+                                        for _, wn in ipairs(exactNames) do
+                                            if dn == wn then
+                                                nameMatch = d
+                                                break
+                                            end
+                                        end
                                     end
                                 end
-                                if textMatch then
-                                    break
-                                end
                             end
-                            if textMatch then
-                                break
-                            end
-                            if not nameMatch and exactNames then
-                                local dn = TrimLower(d.Name)
-                                for _, wn in ipairs(exactNames) do
-                                    if dn == wn then
-                                        nameMatch = d
-                                        break
+                        end
+                        if not textMatch and not nameMatch then
+                            for _, d in ipairs(root:GetDescendants()) do
+                                if d:IsA("TextLabel") and IsOnScreenUi(d) then
+                                    local sg = d:FindFirstAncestorOfClass("ScreenGui")
+                                    if not IsIgnoredHubGui(sg) then
+                                        local t = TrimLower(d.Text)
+                                        for _, wanted in ipairs(exactTexts) do
+                                            if t == wanted then
+                                                local btn = d:FindFirstAncestorWhichIsA("GuiButton")
+                                                    or (d.Parent and d.Parent:FindFirstChildWhichIsA("GuiButton"))
+                                                if btn and IsOnScreenUi(btn) then
+                                                    return btn
+                                                end
+                                            end
+                                        end
                                     end
                                 end
                             end
@@ -3908,14 +3995,50 @@ function sigmahub()
                 return textMatch or nameMatch
             end
 
+            local function IsYellowHighlighted(btn)
+                if not btn then
+                    return false
+                end
+                local function isYellowColor(c)
+                    return c and c.R > 0.78 and c.G > 0.62 and c.B < 0.45
+                end
+                local okSelf, selfYellow = pcall(function()
+                    if (btn.BackgroundTransparency or 1) < 0.8 and isYellowColor(btn.BackgroundColor3) then
+                        return true
+                    end
+                    if btn:IsA("ImageButton") and (btn.ImageTransparency or 1) < 0.8 and isYellowColor(btn.ImageColor3) then
+                        return true
+                    end
+                    return false
+                end)
+                if okSelf and selfYellow then
+                    return true
+                end
+                for _, d in ipairs(btn:GetDescendants()) do
+                    local okChild, childYellow = pcall(function()
+                        if d:IsA("Frame") and d.Visible and (d.BackgroundTransparency or 1) < 0.8 and isYellowColor(d.BackgroundColor3) then
+                            return true
+                        elseif d:IsA("ImageLabel") and d.Visible and (d.ImageTransparency or 1) < 0.8 and isYellowColor(d.ImageColor3) then
+                            return true
+                        end
+                        return false
+                    end)
+                    if okChild and childYellow then
+                        return true
+                    end
+                end
+                return false
+            end
+
             local function FindOpenInventoryGui()
                 for _, sg in ipairs(pg:GetChildren()) do
                     if sg:IsA("ScreenGui") and sg.Enabled and not IsIgnoredHubGui(sg) then
                         local hasInvTitle = false
                         local treasureBtn = nil
+                        local backpackBtn = nil
                         local hasFruitCard = false
                         for _, d in ipairs(sg:GetDescendants()) do
-                            if d:IsA("TextLabel") and IsVisibleUi(d) then
+                            if d:IsA("TextLabel") and IsOnScreenUi(d) then
                                 local t = TrimLower(d.Text)
                                 if t == "inventory" or t == "túi đồ" or t == "kho đồ" then
                                     hasInvTitle = true
@@ -3923,77 +4046,96 @@ function sigmahub()
                                     hasFruitCard = true
                                 elseif t == "treasure" or t == "kho báu" then
                                     local ancBtn = d:FindFirstAncestorWhichIsA("GuiButton")
-                                    if ancBtn and IsVisibleUi(ancBtn) then
+                                        or (d.Parent and d.Parent:FindFirstChildWhichIsA("GuiButton"))
+                                    if ancBtn and IsOnScreenUi(ancBtn) then
                                         treasureBtn = ancBtn
                                     end
+                                elseif t == "backpack" or t == "ba lô" then
+                                    local ancBtn = d:FindFirstAncestorWhichIsA("GuiButton")
+                                        or (d.Parent and d.Parent:FindFirstChildWhichIsA("GuiButton"))
+                                    if ancBtn and IsOnScreenUi(ancBtn) then
+                                        backpackBtn = ancBtn
+                                    end
                                 end
-                            elseif d:IsA("GuiButton") and IsVisibleUi(d) then
+                            elseif d:IsA("GuiButton") and IsOnScreenUi(d) then
                                 local dn = TrimLower(d.Name)
                                 local dt = d:IsA("TextButton") and TrimLower(d.Text) or ""
                                 if dt == "treasure" or dt == "kho báu" or dn == "treasure" or dn == "treasurebutton" then
                                     treasureBtn = d
+                                elseif dt == "backpack" or dt == "ba lô" or dn == "backpack" or dn == "backpackbutton" then
+                                    backpackBtn = d
                                 end
                             end
                         end
-                        if (hasInvTitle and treasureBtn) or treasureBtn then
-                            return sg, treasureBtn, hasFruitCard
+                        if (hasInvTitle and (treasureBtn or backpackBtn)) or (treasureBtn and backpackBtn) then
+                            return sg, treasureBtn, backpackBtn, hasFruitCard
                         end
                     end
                 end
-                return nil, nil, false
+                return nil, nil, nil, false
             end
 
-            local function IsTreasureTabSelected(treasureBtn, hasFruitCard)
-                if hasFruitCard then
+            local function IsTreasureTabSelected(treasureBtn, backpackBtn, hasFruitCard)
+                if IsYellowHighlighted(treasureBtn) then
                     return true
                 end
-                if treasureBtn then
-                    local okCol, col = pcall(function()
-                        return treasureBtn.BackgroundColor3
-                    end)
-                    if okCol and col and col.R > 0.8 and col.G > 0.65 and col.B < 0.45 then
-                        return true
-                    end
+                if hasFruitCard and not IsYellowHighlighted(backpackBtn) then
+                    return true
                 end
                 return false
             end
 
-            local clickedTreasureCount = 0
-            for attempt = 1, 10 do
-                local invSg, treasureBtn, hasFruitCard = FindOpenInventoryGui()
+            local function GetSearchRoots()
+                local mainGui = pg:FindFirstChild("Main")
+                if mainGui then
+                    return { mainGui, pg }
+                end
+                return { pg }
+            end
+
+            local function FindMenuCollapsedBtn()
+                return FindOnScreenButton(GetSearchRoots(), { "menu" }, nil)
+            end
+
+            local function FindItemsBtn()
+                return FindOnScreenButton(GetSearchRoots(), { "items", "vật phẩm" }, { "items", "itemsbutton", "inventory", "inventorybutton" })
+            end
+
+            for round = 1, 4 do
+                local invSg, treasureBtn, backpackBtn, hasFruitCard = FindOpenInventoryGui()
                 if not invSg then
-                    local mainGui = pg:FindFirstChild("Main") or pg
-                    local itemsBtn = FindVisibleButton(mainGui, { "items", "vật phẩm", "inventory" }, { "items", "itemsbutton", "inventory", "inventorybutton" })
-                    if not itemsBtn then
-                        local menuBtn = FindVisibleButton(mainGui, { "menu" }, { "menubutton", "menu" })
-                        if menuBtn then
-                            ClickUiButton(menuBtn, attempt >= 2)
-                            task.wait(0.35)
-                        end
-                        itemsBtn = FindVisibleButton(mainGui, { "items", "vật phẩm", "inventory" }, { "items", "itemsbutton", "inventory", "inventorybutton" })
+                    local menuBtn = FindMenuCollapsedBtn()
+                    if menuBtn then
+                        TryClickUntil(FindMenuCollapsedBtn, function()
+                            return FindMenuCollapsedBtn() == nil or (FindOpenInventoryGui() ~= nil)
+                        end)
+                        task.wait(0.35)
                     end
-                    if itemsBtn then
-                        ClickUiButton(itemsBtn, attempt >= 2)
-                        task.wait(0.5)
-                    else
-                        task.wait(0.45)
-                    end
-                else
-                    if IsTreasureTabSelected(treasureBtn, hasFruitCard) then
-                        break
-                    end
-                    if treasureBtn then
-                        clickedTreasureCount = clickedTreasureCount + 1
-                        ClickUiButton(treasureBtn, clickedTreasureCount >= 2)
-                        task.wait(0.4)
-                        local _, trAfter, fruitAfter = FindOpenInventoryGui()
-                        if IsTreasureTabSelected(trAfter, fruitAfter) or clickedTreasureCount >= 3 then
-                            break
-                        end
-                    else
+                    if FindOpenInventoryGui() == nil then
+                        TryClickUntil(FindItemsBtn, function()
+                            return FindOpenInventoryGui() ~= nil
+                        end)
                         task.wait(0.4)
                     end
                 end
+
+                invSg, treasureBtn, backpackBtn, hasFruitCard = FindOpenInventoryGui()
+                if invSg then
+                    if IsTreasureTabSelected(treasureBtn, backpackBtn, hasFruitCard) then
+                        break
+                    end
+                    local okTr = TryClickUntil(function()
+                        local _, tr = FindOpenInventoryGui()
+                        return tr
+                    end, function()
+                        local _, tr, bp, fc = FindOpenInventoryGui()
+                        return IsTreasureTabSelected(tr, bp, fc)
+                    end)
+                    if okTr then
+                        break
+                    end
+                end
+                task.wait(0.5)
             end
         end)
     end
